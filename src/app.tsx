@@ -12,7 +12,7 @@ import {
 } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { program } from "./program";
-import { CSS, LAYOUT, MOTION, STRUCTURE, WHY, FIX, AUDIT, LANG, PROOF } from "./css";
+import { CSS, LAYOUT, MOTION, STRUCTURE, WHY, FIX, AUDIT, LANG, PROOF, LANG2 } from "./css";
 import { THEMES, ThemeId } from "./themes";
 
 /* ------------------------------------------------------------------ */
@@ -184,16 +184,39 @@ const Hero = defineComponent({
 
 const CostRail = defineComponent({
   name: "CostRail",
-  description: "What a check costs right now: two Monid calls, or three when an Instagram handle is filled in.",
-  props: z.object({ ig: reactive(z.string()) }),
+  description: "What a check costs: an estimate before the check, the actual Monid total once the receipt exists.",
+  props: z.object({ ig: reactive(z.string()), result: reactive(z.string()) }),
   component: ({ props }) => {
     const ig = useStateField<string>("ig", props.ig || "");
+    const result = useStateField<string>("result", props.result || "");
     const withIg = String(ig.value || "").trim().length > 0;
+    let done: any = null;
+    try {
+      const p = JSON.parse(String(result.value || ""));
+      if (p && p.receipt && typeof p.receipt.total === "number" && (p.receipt.calls > 0 || p.receipt.cached)) done = p.receipt;
+    } catch (e) {
+      done = null;
+    }
+    if (done) {
+      const n = Number(done.calls) || 0;
+      const label = done.cached ? "This check cost" : "This check cost";
+      return (
+        <aside className="costRail" aria-label="What this check cost">
+          <p className="costRailLabel">{label}</p>
+          <p className="costRailBig">{done.rupiah}</p>
+          <p className="costRailNote">
+            {done.cached
+              ? "Served from the record of an earlier check (" + String(done.cachedLabel || "") + "), so no new Monid call was made."
+              : String(n) + " Monid call" + (n === 1 ? "" : "s") + " · " + String(done.totalText) + ", from the receipt below."}
+          </p>
+        </aside>
+      );
+    }
     return (
       <aside className="costRail" aria-label="What a check costs">
         <p className="costRailLabel">Cost of a check</p>
         <p className="costRailBig">About {withIg ? "Rp50" : "Rp43"}</p>
-        <p className="costRailNote">{withIg ? "Three" : "Two"} Monid calls, priced from the run that made them.</p>
+        <p className="costRailNote">One to three Monid calls: the shop record always, Google Maps when there is a name to match, Instagram only if you add a handle.</p>
         <ul className="costRailList">
           <li>Shopee shop record</li>
           <li>Google Maps</li>
@@ -446,7 +469,7 @@ const Runner = defineComponent({
           const mr = await fetch("/api/maps", {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ name: core.shop.name, username: core.shop.username }),
+            body: JSON.stringify({ name: core.shop.name, username: core.shop.username, shopId: core.shop.id }),
           });
           const md = await mr.json();
           if (!alive) return;
@@ -654,7 +677,7 @@ function MapsBlock({ data }: { data: string }) {
           <h2 className="eyebrow tight ic"><Jejak name="pin" size={16} /> Google Maps</h2>
           <span className="badge none">reading</span>
         </div>
-        <p className="empty"><span className="dot" /> Looking up a place with this shop's name.</p>
+        <p className="empty"><span className="dot" /> Looking up a place with this shop's name. The sentence above is already decided; this card is extra evidence.</p>
         <div className="skel" aria-hidden="true"><i /><i /><i /></div>
       </section>
     );
@@ -664,7 +687,7 @@ function MapsBlock({ data }: { data: string }) {
       <section className="card sourceCard quiet">
         <div className="sourceHead">
           <h2 className="eyebrow tight ic"><Jejak name="pin" size={16} /> Google Maps</h2>
-          <span className="badge none">{m.state === "error" ? "no answer" : "no match"}</span>
+          <span className="badge none">{m.state === "error" ? "no answer" : m.state === "unread" ? "not read" : "no match"}</span>
         </div>
         <p className="empty">{m.note || "no data"}</p>
       </section>
@@ -897,21 +920,60 @@ const ProofBar = defineComponent({
 
 const LangView = defineComponent({
   name: "LangView",
-  description: "The OpenUI Lang program this screen is rendered from.",
-  props: z.object({}),
-  component: () => (
-    <section className="langPanel">
-      <details className="fold">
-        <summary>View as OpenUI Lang <span className="chev" aria-hidden="true" /></summary>
-        <p className="langNote accBody">
-          This page is not hand-built markup. It is this program, rendered. Every block below is one
-          statement, every piece of state is one variable, and the result arrives as data the program
-          reads. The verdict sentence is computed from the shop record, not written by a model.
-        </p>
-        <pre className="langCode accBody">{program()}</pre>
-      </details>
-    </section>
-  ),
+  description: "The OpenUI Lang program this screen is rendered from, with the state it holds right now.",
+  props: z.object({
+    state: reactive(z.string()),
+    s1: reactive(z.string()),
+    s2: reactive(z.string()),
+    s3: reactive(z.string()),
+    request: reactive(z.string()),
+    ig: reactive(z.string()),
+    result: reactive(z.string()),
+  }),
+  component: ({ props }) => {
+    const state = useStateField<string>("state", props.state || "idle");
+    const s1 = useStateField<string>("s1", props.s1 || "no");
+    const s2 = useStateField<string>("s2", props.s2 || "no");
+    const s3 = useStateField<string>("s3", props.s3 || "no");
+    const request = useStateField<string>("request", props.request || "");
+    const ig = useStateField<string>("ig", props.ig || "");
+    const res = useStateField<string>("result", props.result || "");
+    const d = readPayload(res.value);
+    const live = [
+      '$state = ' + JSON.stringify(state.value || "idle"),
+      '$request = ' + JSON.stringify(request.value || ""),
+      '$ig = ' + JSON.stringify(ig.value || ""),
+      '$s1 = ' + JSON.stringify(s1.value || "no") + '   /* Shopee record landed */',
+      '$s2 = ' + JSON.stringify(s2.value || "no") + '   /* evidence landed */',
+      '$s3 = ' + JSON.stringify(s3.value || "no") + '   /* receipt landed */',
+      '$result = ' + (d
+        ? JSON.stringify({
+            shop: { name: d.shop.name, id: d.shop.id },
+            tone: d.tone,
+            sentence: d.sentence,
+            checkedAt: d.checkedAtLabel || d.checkedAt,
+            receipt: { calls: d.receipt.calls, totalText: d.receipt.totalText, rupiah: d.receipt.rupiah },
+          })
+        : '""'),
+    ].join("\n");
+    return (
+      <section className="langPanel">
+        <details className="fold">
+          <summary>View as OpenUI Lang <span className="chev" aria-hidden="true" /></summary>
+          <p className="langNote accBody">
+            This page is not hand-built markup. It is the program below, rendered with the state above.
+            Every block is one statement, every piece of state is one variable, and the answer arrives as
+            data the program reads. The verdict sentence is computed from the shop record, not written by
+            a model.
+          </p>
+          <p className="langLabel accBody">State right now</p>
+          <pre className="langCode langState accBody">{live}</pre>
+          <p className="langLabel accBody">Program</p>
+          <pre className="langCode accBody">{program()}</pre>
+        </details>
+      </section>
+    );
+  },
 });
 
 const library = createLibrary({
@@ -944,12 +1006,23 @@ function App() {
       .then((d) => {
         if (!alive) return;
         if (d && d.ok && d.payload) {
+          const pl = d.payload;
+          if (pl.evidence && pl.evidence.maps && pl.evidence.maps.state === "pending") {
+            pl.evidence.maps = {
+              state: "unread",
+              note: "This check was shared before Google Maps was read, so this card carries no Maps evidence. The sentence above comes from the shop record alone.",
+            };
+          }
           stateRef.current = {
-            state: "done",
-            result: JSON.stringify(d.payload),
-            request: "",
-            pendingIg: "",
-            steps: [],
+            $state: "done",
+            $result: JSON.stringify(d.payload),
+            $request: "",
+            $pendingIg: "",
+            $ig: "",
+            $steps: [],
+            $s1: "yes",
+            $s2: "yes",
+            $s3: "yes",
           };
         }
       })
@@ -959,7 +1032,7 @@ function App() {
   }, []);
   React.useEffect(() => {
     const el = document.getElementById("app-css");
-    if (el) el.textContent = CSS + THEMES[theme].css + LAYOUT + MOTION + STRUCTURE + WHY + FIX + AUDIT + LANG + PROOF;
+    if (el) el.textContent = CSS + THEMES[theme].css + LAYOUT + MOTION + STRUCTURE + WHY + FIX + AUDIT + LANG + PROOF + LANG2;
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
   if (!ready) return <div className="page"><p className="hint">Loading the shared check…</p></div>;
@@ -972,7 +1045,8 @@ function App() {
       initialState={stateRef.current}
       onStateUpdate={(s) => {
         stateRef.current = s;
-        const next = !!(s && s.state === "done" && s.s3 !== "yes");
+        const v = (s || {}) as Record<string, any>;
+        const next = !!((v.$state ?? v.state) === "done" && (v.$s3 ?? v.s3) !== "yes");
         setStreaming((prev) => (prev === next ? prev : next));
       }}
       onError={(e) => console.warn("openui", JSON.stringify(e))}

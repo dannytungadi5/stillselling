@@ -60,6 +60,12 @@ The program also arrives in parts. Three state variables (`$s1`, `$s2`, `$s3`) t
 
 The page carries a **View as OpenUI Lang** panel that shows the live state and the program rendering the page, so the integration can be read in a few seconds.
 
+The cost rail is state-driven too: before a check it says what a check is about to cost, and once the receipt exists it shows the actual total and the number of calls that made it, read from the same result the receipt is built from.
+
+### Share pages
+
+`/s/<shop id>` is the same program, started with the state a finished check ended with. The stored record is kept in KV (the `RATE` namespace) for a year, keyed by shop id, so a shared link renders the verdict, the timeline, the evidence, the receipt and the share card without running anything. When the Maps call for that shop finishes after the check, its card and its cost are folded into the stored record, so the shared page shows the same evidence the live check ended with. A record stored before Maps answered says the card was not read instead of spinning forever.
+
 ### Abuse control
 
 Uncached checks are limited to 12 per hour per IP and 300 per day globally, counted in Cloudflare KV. Cached results are not counted, because they cost nothing. Over the limit the API answers 429 with a plain sentence.

@@ -60,7 +60,7 @@ $s3 = "no"
 
 root = Page("${q(t.tagline)}", [hero, input, chips, costRail, why, runner, verdict, timeline, evidence, receipt, share, proof, limits, lang], "${q(t.foot)}")
 hero = Hero("${q(t.kicker)}", "${q(t.head)}", "${q(t.promise)}")
-costRail = CostRail($ig)
+costRail = CostRail($ig, $result)
 why = Why("${q(t.whyTitle)}", [r1, r2])
 r1 = Reason("${q(t.reasons[0][0])}", "${q(t.reasons[0][1])}")
 r2 = Reason("${q(t.reasons[1][0])}", "${q(t.reasons[1][1])}")
@@ -74,7 +74,7 @@ evidence = $s2 == "yes" ? Evidence($result) : null
 receipt = $s3 == "yes" ? Receipt($result) : null
 share = $s3 == "yes" ? ShareCard($result) : null
 proof = ProofBar()
-lang = LangView()
+lang = LangView($state, $s1, $s2, $s3, $request, $ig, $result)
 limits = Limits("${q(t.limitsTitle)}", "${q(t.limitsLead)}", ["${q(t.limits[0])}", "${q(t.limits[1])}", "${q(t.limits[2])}"])
 `;
 }

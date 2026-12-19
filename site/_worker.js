@@ -378,7 +378,7 @@ async function handleCheck(request, env) {
   const cached = await cacheGet(cacheKey);
   if (cached) {
     if (cached.shop && cached.shop.id && cached.shop.id !== "no data") {
-      await cachePut("https://cache.stillselling.internal/share?id=" + cached.shop.id, cached, 3600);
+      await sharePut(env, cached.shop.id, cached);
     }
     const out = JSON.parse(JSON.stringify(cached));
     out.cached = true;
@@ -486,9 +486,51 @@ async function handleCheck(request, env) {
   const ttl = EXAMPLE_SHOPS.includes(String(r.username || "")) ? EXAMPLE_TTL : CACHE_TTL;
   await cachePut(cacheKey, payload, ttl);
   if (payload.shop && payload.shop.id && payload.shop.id !== "no data") {
-    await cachePut("https://cache.stillselling.internal/share?id=" + payload.shop.id, payload, ttl);
+    await sharePut(env, payload.shop.id, payload);
   }
   return json(payload);
+}
+
+const SHARE_PREFIX = "share:";
+const SHARE_TTL = 31536000;
+
+async function sharePut(env, id, payload) {
+  if (!id || id === "no data") return;
+  try {
+    if (env.RATE) await env.RATE.put(SHARE_PREFIX + String(id), JSON.stringify(payload), { expirationTtl: SHARE_TTL });
+  } catch (e) {}
+}
+
+/* A share page keeps the Maps card the live check ended with: when the Maps run
+   for a shared shop finishes, fold that card and its cost into the stored record. */
+async function mergeShareMaps(env, id, maps, row, cost) {
+  if (!id || id === "no data") return;
+  try {
+    const p = await shareGet(env, id);
+    if (!p || !p.evidence) return;
+    if (p.evidence.maps && p.evidence.maps.state === "match" && maps.state !== "match") return;
+    p.evidence.maps = maps;
+    if (row && p.receipt && !p.receipt.cached) {
+      const rows = Array.isArray(p.receipt.rows) ? p.receipt.rows : [];
+      if (rows.indexOf(row) === -1) rows.push(row);
+      p.receipt.rows = rows;
+      p.receipt.calls = (Number(p.receipt.calls) || 0) + 1;
+      p.receipt.total = Number(((Number(p.receipt.total) || 0) + (Number(cost) || 0)).toFixed(6));
+      p.receipt.totalText = usd(p.receipt.total);
+      p.receipt.rupiah = rupiah(p.receipt.total);
+    }
+    await sharePut(env, id, p);
+  } catch (e) {}
+}
+
+async function shareGet(env, id) {
+  try {
+    if (env.RATE) {
+      const v = await env.RATE.get(SHARE_PREFIX + String(id));
+      if (v) return JSON.parse(v);
+    }
+  } catch (e) {}
+  return await cacheGet("https://cache.stillselling.internal/share?id=" + id);
 }
 
 async function handleStats(env) {
@@ -517,7 +559,7 @@ async function handleStats(env) {
 async function handleShare(url, env) {
   const id = String(url.pathname.split("/").pop() || "").replace(/[^0-9]/g, "");
   if (!id) return json({ ok: false, error: "No shop id." }, 400);
-  const p = await cacheGet("https://cache.stillselling.internal/share?id=" + id);
+  const p = await shareGet(env, id);
   if (!p) return json({ ok: false, error: "No shared check for that shop id." }, 404);
   return json({ ok: true, payload: p });
 }
@@ -531,7 +573,7 @@ function esc(t) {
 async function sharePage(id, url, env) {
   const res = await env.ASSETS.fetch(new Request(new URL("/index.html", url).toString(), { method: "GET" }));
   let html = await res.text();
-  const p = await cacheGet("https://cache.stillselling.internal/share?id=" + id);
+  const p = await shareGet(env, id);
   if (p && p.sentence) {
     const title = esc(p.shop.name + ": " + p.sentence);
     const desc = esc(p.sentence + " Checked " + (p.checkedAtLabel || "") + ". About Rp43 a check, receipt on the page.");
@@ -557,11 +599,15 @@ async function handleMaps(request, env) {
   }
   const name = String((body && body.name) || "").trim();
   const username = String((body && body.username) || "").trim();
+  const shopId = String((body && body.shopId) || "").replace(/[^0-9]/g, "");
   if (!name) return json({ ok: false, error: "No shop name to search." }, 400);
 
   const key = "https://cache.stillselling.internal/maps?name=" + encodeURIComponent(name);
   const cached = await cacheGet(key);
-  if (cached) return json({ ok: true, cached: true, maps: cached.maps });
+  if (cached) {
+    await mergeShareMaps(env, shopId, cached.maps, null, 0);
+    return json({ ok: true, cached: true, maps: cached.maps });
+  }
 
   const rl = await rateLimit(env, request, "maps");
   if (!rl.ok) return json({ ok: false, kind: "limit", error: rl.error }, 429);
@@ -576,6 +622,7 @@ async function handleMaps(request, env) {
     const maps = mapsEvidence(name, res.run);
     const ttl = EXAMPLE_SHOPS.includes(username) ? EXAMPLE_TTL : CACHE_TTL;
     await cachePut(key, { maps }, ttl);
+    await mergeShareMaps(env, shopId, maps, rowText("dataforseo", "/serp/google-maps", res), res.cost);
     return json({
       ok: true,
       cached: false,
