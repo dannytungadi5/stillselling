@@ -414,7 +414,7 @@ export const RULES = `
 .histDot.tone-dormant{background:#ff9a5c}
 .histDot.tone-thin{background:#8fa2c0}
 .histDot.tone-young{background:#6fd3ff}
-.histDot.tone-risk{background:#ff5a2b}
+.histDot.tone-risk{background:#c33a12}
 .histWhen{opacity:.72;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .histTone{text-transform:uppercase;letter-spacing:.1em;font-size:11px;opacity:.72}
 .histSentence{opacity:.9}

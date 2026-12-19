@@ -215,8 +215,12 @@ const CostRail = defineComponent({
     }
     return (
       <aside className="costRail" aria-label="What a check costs">
-        <p className="costRailLabel">Cost of a check</p>
+        <p className="costRailLabel">What a check usually costs</p>
         <p className="costRailBig">About {withIg ? "Rp50" : "Rp43"}</p>
+        <p className="costRailNote">
+          An estimate, not a bill. Checks on this key have run from about Rp9 for the shop record alone to about Rp50
+          with Maps and Instagram. The receipt on the page is the real charge for the check you run.
+        </p>
         <p className="costRailNote">One to three Monid calls: the shop record always, Google Maps when there is a name to match, Instagram only if you add a handle.</p>
         <ul className="costRailList">
           <li>Shopee shop record</li>
@@ -550,10 +554,12 @@ const CHANGE_SIGNAL: Record<string, string> = {
 function changeText(d: any): string {
   const r = d && d.risk ? d.risk : null;
   const clauses: string[] = r && Array.isArray(r.clauses) ? r.clauses.map(String) : [];
-  if (clauses.some((c) => c.indexOf("cancels") >= 0)) return CHANGE_SIGNAL.cancel_high;
-  if (clauses.some((c) => c.indexOf("no cancellation rate") >= 0)) return CHANGE_SIGNAL.cancel_missing;
-  if (clauses.some((c) => c.indexOf("no reply rate") >= 0)) return CHANGE_SIGNAL.reply_missing;
-  if (d && d.tone === "dormant") return CHANGE_SIGNAL.stale;
+  const out: string[] = [];
+  if (clauses.some((c) => c.indexOf("cancels") >= 0)) out.push(CHANGE_SIGNAL.cancel_high);
+  if (clauses.some((c) => c.indexOf("no cancellation rate") >= 0)) out.push(CHANGE_SIGNAL.cancel_missing);
+  if (clauses.some((c) => c.indexOf("no reply rate") >= 0)) out.push(CHANGE_SIGNAL.reply_missing);
+  if (!out.length && d && d.tone === "dormant") out.push(CHANGE_SIGNAL.stale);
+  if (out.length) return out.join(" ");
   return CHANGE[d.tone] || CHANGE.thin;
 }
 
@@ -672,10 +678,10 @@ const Caveat = defineComponent({
 const Missing = defineComponent({
   name: "Missing",
   description: "Shown when a share link has no stored check behind it.",
-  props: z.object({ head: z.string(), body: z.string() }),
+  props: z.object({ title: z.string(), head: z.string(), body: z.string() }),
   component: ({ props }) => (
     <section className="card notice" role="status">
-      <h2 className="eyebrow tight">No stored check for this link</h2>
+      <h2 className="eyebrow tight">{props.title}</h2>
       <p className="noticeHead">{props.head}</p>
       <p className="accBody">{props.body}</p>
     </section>
@@ -1185,7 +1191,8 @@ function App() {
   const shared = React.useMemo(() => (window.location.pathname || "").match(/^\/s\/(\d+)/), []);
   const stampParam = React.useMemo(() => new URLSearchParams(window.location.search).get("c") || "", []);
   const [mode, setMode] = React.useState<"page" | "share" | "missing">(shared ? "share" : "page");
-  const source = React.useMemo(() => { (window as any).__ssMode = mode; return program(mode); }, [mode]);
+  const [snapshotGone, setSnapshotGone] = React.useState(false);
+  const source = React.useMemo(() => { (window as any).__ssMode = mode; return program(mode, snapshotGone); }, [mode, snapshotGone]);
   const stateRef = React.useRef<Record<string, unknown>>({});
   const [ready, setReady] = React.useState(!shared);
   const [streaming, setStreaming] = React.useState(false);
@@ -1196,6 +1203,7 @@ function App() {
       .then((r) => r.json())
       .then((d) => {
         if (!alive) return;
+        if (d && d.missing && d.snapshot) setSnapshotGone(true);
         if (d && d.ok && d.payload) {
           const pl = d.payload;
           if (pl.evidence && pl.evidence.maps && pl.evidence.maps.state === "pending") {

@@ -246,8 +246,9 @@ function verdict(r, nowMs) {
 
   const riskClauses = [];
   if (canc !== null && canc >= 5) riskClauses.push("it cancels " + canc + "% of orders");
-  if (canc === null) riskClauses.push("the record carries no cancellation rate");
-  if (resp === null) riskClauses.push("the record carries no reply rate");
+  if (canc === null && resp === null) riskClauses.push("the record carries no cancellation rate and no reply rate");
+  else if (canc === null) riskClauses.push("the record carries no cancellation rate");
+  else if (resp === null) riskClauses.push("the record carries no reply rate");
   const base =
     !hasCreated && !hasActive
       ? { tone: "thin", tail: "so there is not enough data to say whether this seller is still alive" }
@@ -578,8 +579,10 @@ async function shareGet(env, id, stamp) {
   try {
     if (env.RATE) {
       if (stamp) {
+        /* A stamped link keeps the record it was made with. If that record is
+           gone, say so; never show a newer check in its place. */
         const v = await env.RATE.get(SHARE_PREFIX + String(id) + ":" + String(stamp));
-        if (v) return JSON.parse(v);
+        return v ? JSON.parse(v) : null;
       }
       const latest = await env.RATE.get(SHARE_PREFIX + String(id) + ":latest");
       if (latest) return JSON.parse(latest);
@@ -648,7 +651,14 @@ async function handleShare(url, env) {
   if (!id) return json({ ok: false, error: "No shop id." }, 400);
   const stamp = String(url.searchParams.get("c") || "").replace(/[^0-9]/g, "");
   const p = await shareGet(env, id, stamp);
-  if (!p) return json({ ok: false, error: "No stored check for that link.", missing: true }, 404);
+  if (!p) {
+    return json({
+      ok: false,
+      missing: true,
+      snapshot: !!stamp,
+      error: stamp ? "That snapshot is no longer stored." : "No stored check for that link.",
+    }, 404);
+  }
   return json({ ok: true, payload: p });
 }
 
