@@ -54,8 +54,11 @@ $request = ""
 $ig = ""
 $pendingIg = ""
 $steps = []
+$s1 = "no"
+$s2 = "no"
+$s3 = "no"
 
-root = Page("${q(t.tagline)}", [hero, input, chips, costRail, why, runner, verdict, timeline, evidence, receipt, share, limits], "${q(t.foot)}")
+root = Page("${q(t.tagline)}", [hero, input, chips, costRail, why, runner, verdict, timeline, evidence, receipt, share, proof, limits, lang], "${q(t.foot)}")
 hero = Hero("${q(t.kicker)}", "${q(t.head)}", "${q(t.promise)}")
 costRail = CostRail($ig)
 why = Why("${q(t.whyTitle)}", [r1, r2])
@@ -64,12 +67,14 @@ r2 = Reason("${q(t.reasons[1][0])}", "${q(t.reasons[1][1])}")
 input = ShopInput("${q(t.placeholder)}", "${q(t.igLabel)}", "${q(t.igPlaceholder)}", "${q(t.button)}", "${q(t.busyLabel)}", "${q(t.hint)}", $state, $request, $ig, $pendingIg)
 chips = Chips("${q(t.chipsTitle)}", [chip1, chip2, chip3])
 ${chips}
-runner = Runner($request, $pendingIg, $state, $err, $result, $steps)
-verdict = $state == "done" ? Verdict($result) : null
-timeline = $state == "done" ? Timeline($result) : null
-evidence = $state == "done" ? Evidence($result) : null
-receipt = $state == "done" ? Receipt($result) : null
-share = $state == "done" ? ShareCard($result) : null
+runner = Runner($request, $pendingIg, $state, $err, $result, $steps, $s1, $s2, $s3)
+verdict = $s1 == "yes" ? Verdict($result) : null
+timeline = $s1 == "yes" ? Timeline($result) : null
+evidence = $s2 == "yes" ? Evidence($result) : null
+receipt = $s3 == "yes" ? Receipt($result) : null
+share = $s3 == "yes" ? ShareCard($result) : null
+proof = ProofBar()
+lang = LangView()
 limits = Limits("${q(t.limitsTitle)}", "${q(t.limitsLead)}", ["${q(t.limits[0])}", "${q(t.limits[1])}", "${q(t.limits[2])}"])
 `;
 }

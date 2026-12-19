@@ -12,7 +12,7 @@ import {
 } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { program } from "./program";
-import { CSS, LAYOUT, MOTION, STRUCTURE, WHY, FIX, AUDIT } from "./css";
+import { CSS, LAYOUT, MOTION, STRUCTURE, WHY, FIX, AUDIT, LANG, PROOF } from "./css";
 import { THEMES, ThemeId } from "./themes";
 
 /* ------------------------------------------------------------------ */
@@ -376,6 +376,9 @@ const Runner = defineComponent({
     err: reactive(z.string()),
     result: reactive(z.string()),
     steps: reactive(z.array(z.string())),
+    s1: reactive(z.string()),
+    s2: reactive(z.string()),
+    s3: reactive(z.string()),
   }),
   component: ({ props }) => {
     const request = useStateField<string>("request", props.request || "");
@@ -384,11 +387,24 @@ const Runner = defineComponent({
     const err = useStateField<string>("err", props.err || "");
     const result = useStateField<string>("result", props.result || "");
     const steps = useStateField<string[]>("steps", (props.steps as any) || []);
+    const s1 = useStateField<string>("s1", props.s1 || "no");
+    const s2 = useStateField<string>("s2", props.s2 || "no");
+    const s3 = useStateField<string>("s3", props.s3 || "no");
     const last = React.useRef("");
 
     React.useEffect(() => {
       const req = request.value;
-      if (!req || req === last.current) return;
+      if (!req) {
+        if (last.current !== "") {
+          last.current = "";
+          s1.setValue("no");
+          s2.setValue("no");
+          s3.setValue("no");
+          steps.setValue([]);
+        }
+        return;
+      }
+      if (req === last.current) return;
       last.current = req;
       let alive = true;
       (async () => {
@@ -423,6 +439,8 @@ const Runner = defineComponent({
         steps.setValue(done);
         result.setValue(JSON.stringify(core));
         state.setValue("done");
+        s1.setValue("yes");
+        window.setTimeout(() => { if (alive) s2.setValue("yes"); }, 240);
 
         try {
           const mr = await fetch("/api/maps", {
@@ -448,11 +466,13 @@ const Runner = defineComponent({
           }
           result.setValue(JSON.stringify(merged));
           steps.setValue(done.map((x) => x.replace("Google Maps: running", md && md.cached ? "Google Maps: from cache" : "Google Maps: done")));
+          window.setTimeout(() => { if (alive) s3.setValue("yes"); }, 220);
         } catch (e) {
           if (!alive) return;
           const merged = JSON.parse(JSON.stringify(core));
           merged.evidence.maps = { state: "error", note: "Google Maps did not answer for this check. It was not charged." };
           result.setValue(JSON.stringify(merged));
+          s3.setValue("yes");
         }
       })();
       return () => { alive = false; };
@@ -846,9 +866,57 @@ const Limits = defineComponent({
   ),
 });
 
+const ProofBar = defineComponent({
+  name: "ProofBar",
+  description: "What this key has actually spent on Monid, read from Monid's own usage endpoint.",
+  props: z.object({}),
+  component: () => {
+    const [d, setD] = React.useState<any>(null);
+    React.useEffect(() => {
+      let alive = true;
+      fetch("/api/stats")
+        .then((r) => r.json())
+        .then((j) => { if (alive && j && j.ok) setD(j); })
+        .catch(() => {});
+      return () => { alive = false; };
+    }, []);
+    if (!d || d.runs === null || d.runs === undefined) return null;
+    const usd = Number(d.cost || 0);
+    const rp = Math.round(usd * 16700);
+    return (
+      <section className="proof" aria-label="Monid usage">
+        <p className="proofLine">
+          <b>{Number(d.runs).toLocaleString("en-US")}</b> Monid runs and <b>${usd.toFixed(4)}</b> spent
+          {rp >= 1 ? <> (about Rp{rp.toLocaleString("en-US")})</> : null} on this key, read from Monid's own usage
+          endpoint. Every call this page makes is on the receipt.
+        </p>
+      </section>
+    );
+  },
+});
+
+const LangView = defineComponent({
+  name: "LangView",
+  description: "The OpenUI Lang program this screen is rendered from.",
+  props: z.object({}),
+  component: () => (
+    <section className="langPanel">
+      <details className="fold">
+        <summary>View as OpenUI Lang <span className="chev" aria-hidden="true" /></summary>
+        <p className="langNote accBody">
+          This page is not hand-built markup. It is this program, rendered. Every block below is one
+          statement, every piece of state is one variable, and the result arrives as data the program
+          reads. The verdict sentence is computed from the shop record, not written by a model.
+        </p>
+        <pre className="langCode accBody">{program()}</pre>
+      </details>
+    </section>
+  ),
+});
+
 const library = createLibrary({
   root: "Page",
-  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, Limits],
+  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, ProofBar, Limits, LangView],
 });
 
 /* ------------------------------------------------------------------ */
@@ -867,6 +935,7 @@ function App() {
   const theme = React.useMemo<ThemeId>(() => themeFromPath(), []);
   const shared = React.useMemo(() => (window.location.pathname || "").match(/^\/s\/(\d+)/), []);
   const [ready, setReady] = React.useState(!shared);
+  const [streaming, setStreaming] = React.useState(false);
   React.useEffect(() => {
     if (!shared) return;
     let alive = true;
@@ -890,7 +959,7 @@ function App() {
   }, []);
   React.useEffect(() => {
     const el = document.getElementById("app-css");
-    if (el) el.textContent = CSS + THEMES[theme].css + LAYOUT + MOTION + STRUCTURE + WHY + FIX + AUDIT;
+    if (el) el.textContent = CSS + THEMES[theme].css + LAYOUT + MOTION + STRUCTURE + WHY + FIX + AUDIT + LANG + PROOF;
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
   if (!ready) return <div className="page"><p className="hint">Loading the shared check…</p></div>;
@@ -899,9 +968,13 @@ function App() {
       key="stillselling"
       library={library}
       response={source}
-      isStreaming={false}
+      isStreaming={streaming}
       initialState={stateRef.current}
-      onStateUpdate={(s) => { stateRef.current = s; }}
+      onStateUpdate={(s) => {
+        stateRef.current = s;
+        const next = !!(s && s.state === "done" && s.s3 !== "yes");
+        setStreaming((prev) => (prev === next ? prev : next));
+      }}
       onError={(e) => console.warn("openui", JSON.stringify(e))}
       onAction={(e) => console.log("action", e.type)}
     />

@@ -24,6 +24,7 @@ export default {
     if (url.pathname === "/api/check") return handleCheck(request, env);
     if (url.pathname === "/api/maps") return handleMaps(request, env);
     if (url.pathname === "/api/health") return json({ ok: true });
+    if (url.pathname === "/api/stats") return handleStats(env);
     if (url.pathname.startsWith("/api/share/")) return handleShare(url, env);
     const shareMatch = url.pathname.match(/^\/s\/(\d+)\/?$/);
     if (shareMatch) return sharePage(shareMatch[1], url, env);
@@ -376,6 +377,9 @@ async function handleCheck(request, env) {
   const cacheKey = "https://cache.stillselling.internal/check?shop=" + encodeURIComponent(norm.shop) + "&ig=" + encodeURIComponent(igNorm.ig || "");
   const cached = await cacheGet(cacheKey);
   if (cached) {
+    if (cached.shop && cached.shop.id && cached.shop.id !== "no data") {
+      await cachePut("https://cache.stillselling.internal/share?id=" + cached.shop.id, cached, 3600);
+    }
     const out = JSON.parse(JSON.stringify(cached));
     out.cached = true;
     out.servedAt = Date.now();
@@ -485,6 +489,29 @@ async function handleCheck(request, env) {
     await cachePut("https://cache.stillselling.internal/share?id=" + payload.shop.id, payload, ttl);
   }
   return json(payload);
+}
+
+async function handleStats(env) {
+  const key = "https://cache.stillselling.internal/stats";
+  const cached = await cacheGet(key);
+  if (cached) return json(Object.assign({ ok: true, cached: true }, cached));
+  if (!env.MONID_KEY) return json({ ok: false, error: "The Monid key is not set on this deployment." }, 500);
+  try {
+    const res = await fetch(MONID + "/v1/usage", { headers: { authorization: "Bearer " + env.MONID_KEY } });
+    if (!res.ok) return json({ ok: false, error: "Monid usage did not answer." }, 502);
+    const d = await res.json();
+    const out = {
+      runs: d && d.totals ? d.totals.runs : null,
+      cost: d && d.totals ? d.totals.cost : null,
+      providers: d && Array.isArray(d.providers) ? d.providers.length : null,
+      from: d ? d.from : null,
+      to: d ? d.to : null,
+    };
+    await cachePut(key, out, 300);
+    return json(Object.assign({ ok: true, cached: false }, out));
+  } catch (e) {
+    return json({ ok: false, error: "Monid usage did not answer." }, 502);
+  }
 }
 
 async function handleShare(url, env) {
