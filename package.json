@@ -4,8 +4,9 @@
   "description": "StillSelling: one sentence on whether a Shopee seller still looks alive, with the Monid receipt on the screen.",
   "main": "index.js",
   "scripts": {
-    "build": "esbuild src/app.tsx --bundle --minify --format=iife --target=es2019 --define:process.env.NODE_ENV='\"production\"' --outfile=site/app.js",
-    "pack": "cd site && rm -f ../stillselling.zip && zip -q -r ../stillselling.zip index.html app.js _worker.js icon-set-a.html icon-set-b.html og.png"
+    "build": "node scripts/stamp.mjs && esbuild src/app.tsx --bundle --minify --format=iife --target=es2019 --define:process.env.NODE_ENV='\"production\"' --outfile=site/app.js",
+    "pack": "cd site && rm -f ../stillselling.zip && zip -q -r ../stillselling.zip index.html app.js _worker.js icon-set-a.html icon-set-b.html og.png",
+    "stamp": "node scripts/stamp.mjs"
   },
   "keywords": [],
   "author": "",

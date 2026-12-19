@@ -112,7 +112,7 @@ npm run build      # src/ -> site/app.js
 npm run pack       # site/ -> stillselling.zip for the Pages upload
 ```
 
-The page prints the build it came from at the bottom, next to the usage counter: `build <app.js sha256 prefix> · source commit <commit>`. The commit named there is the one whose tree is identical to the deployed bundle except for that stamp line.
+`npm run build` first runs `scripts/stamp.mjs`, which writes `src/build.ts` from `git rev-parse --short HEAD`, then bundles. The page prints that stamp at the bottom next to the usage counter, for example `build 2026-12-19 07:58 UTC · source commit f550c98`, and a dirty tree is stamped `+dirty`. So a build always names the commit it came from, and nobody sets the stamp by hand. If the project is connected to this repository in Cloudflare Pages (build command `npm run build`, output directory `site`), a push deploys itself with a matching stamp.
 
 ## Share records and history
 

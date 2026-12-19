@@ -12,7 +12,7 @@ import {
 } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { program } from "./program";
-import { CSS, LAYOUT, MOTION, STRUCTURE, WHY, FIX, AUDIT, LANG, PROOF, LANG2, RULES } from "./css";
+import { CSS, LAYOUT, MOTION, STRUCTURE, WHY, FIX, AUDIT, LANG, PROOF, LANG2, RULES, RISK } from "./css";
 import { BUILD } from "./build";
 import { THEMES, ThemeId } from "./themes";
 
@@ -548,11 +548,12 @@ const CHANGE: Record<string, string> = {
 };
 
 function riskChips(d: any): string[] {
+  const r = d && d.risk ? d.risk : null;
+  if (r && Array.isArray(r.clauses) && r.clauses.length) return r.clauses.map((x: any) => String(x));
   const st = d && d.stats ? d.stats : {};
   const out: string[] = [];
-  if (st.cancel !== null && st.cancel !== undefined && Number(st.cancel) >= 5) out.push("cancels " + st.cancel + "% of orders");
-  if (st.cancel === null || st.cancel === undefined) out.push("cancellations not in the record");
-  if (st.response === null || st.response === undefined) out.push("reply rate not in the record");
+  if (st.cancel !== null && st.cancel !== undefined && Number(st.cancel) >= 5) out.push("it cancels " + st.cancel + "% of orders");
+  if (st.response === null || st.response === undefined) out.push("the record carries no reply rate");
   return out;
 }
 
@@ -566,6 +567,23 @@ function openLang() {
     const sum = panel.querySelector("summary") as HTMLElement | null;
     if (sum) sum.focus({ preventScroll: true });
   }, 320);
+}
+
+function CopyFallback({ text, onDone }: { text: string; onDone: () => void }) {
+  const ref = React.useRef<HTMLTextAreaElement | null>(null);
+  React.useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    el.focus();
+    el.select();
+  }, [text]);
+  return (
+    <div className="copyFallback" role="alert">
+      <p className="copyHint">Your browser would not copy for me. The text is selected: press Ctrl+C, or long-press and Copy.</p>
+      <textarea ref={ref} className="copyBox" readOnly value={text} rows={3} onFocus={(e) => e.currentTarget.select()} />
+      <button type="button" className="act" onClick={onDone}>Done</button>
+    </div>
+  );
 }
 
 const History = defineComponent({
@@ -585,7 +603,7 @@ const History = defineComponent({
         .catch(() => {});
       return () => { alive = false; };
     }, [id]);
-    if (!rows || rows.length < 2) return null;
+    if (!rows || rows.length < 1) return null;
     return (
       <section className="card historyCard">
         <h2 className="eyebrow tight ic"><Jejak name="pulse" size={16} /> Check history</h2>
@@ -599,7 +617,11 @@ const History = defineComponent({
             </li>
           ))}
         </ol>
-        <p className="accBody">Each check is stored on its own, so a link you shared keeps the evidence it was made with, and you can see whether the shop is getting better or worse.</p>
+        <p className="accBody">
+          {rows.length === 1
+            ? "This is the first stored check for this shop. Each new check is kept on its own, so the next one shows up here and a link you shared keeps the evidence it was made with."
+            : "Each check is stored on its own, so a link you shared keeps the evidence it was made with, and you can see whether the shop is getting better or worse."}
+        </p>
       </section>
     );
   },
@@ -637,13 +659,16 @@ const Verdict = defineComponent({
   component: ({ props }) => {
     const d = readPayload(props.data);
     const [copied, setCopied] = React.useState(false);
+    const [fallback, setFallback] = React.useState("");
     if (!d) return null;
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(d.sentence);
         setCopied(true);
         window.setTimeout(() => setCopied(false), 2000);
-      } catch (e) {}
+      } catch (e) {
+        setFallback(d.sentence);
+      }
     };
     return (
       <section className={`verdict tone-${d.tone}`} id="verdict" role="status" aria-live="polite" aria-atomic="true">
@@ -661,13 +686,18 @@ const Verdict = defineComponent({
             ? riskChips(d).map((r, i) => <span className="riskChip" key={i}>{r}</span>)
             : <span className="riskChip quiet">nothing in the record</span>}
         </div>
-        <p className="riskNote">The colour follows activity. These signals come from the same shop record, sit beside the sentence, and never change it.</p>
+        <p className="riskNote">
+          {riskChips(d).length
+            ? "This is part of the verdict, not a footnote: the record shows a risk, so the sentence carries it and the card is not the green one."
+            : "The colour follows activity. Nothing in the record raises a risk flag for this shop."}
+        </p>
         <div className="actions">
           {d.shop.url ? <a className="act actGo" href={d.shop.url} target="_blank" rel="noopener noreferrer">Open the shop</a> : null}
           <button type="button" className="act" onClick={() => window.dispatchEvent(new CustomEvent("ss:another"))}>Check another</button>
           <button type="button" className="act" onClick={copy} aria-live="polite">{copied ? "Copied" : "Copy the sentence"}</button>
           <button type="button" className="act" onClick={openLang}>How this is built</button>
         </div>
+        {fallback ? <CopyFallback text={fallback} onDone={() => setFallback("")} /> : null}
         <details className="changeFold">
           <summary>What would change this verdict <span className="chev" aria-hidden="true" /></summary>
           <p className="accBody">{CHANGE[d.tone] || CHANGE.thin}</p>
@@ -950,13 +980,14 @@ const ShareCard = defineComponent({
       d.shop.name + " · checked " + stamp(d) + ": " + d.sentence +
       " Looks alive is not proof. " + shareUrl;
     const [copiedText, setCopiedText] = React.useState(false);
+    const [fallbackText, setFallbackText] = React.useState("");
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(text);
         setCopied(true);
         window.setTimeout(() => setCopied(false), 2200);
       } catch (e) {
-        setCopied(false);
+        setFallbackText(text);
       }
     };
     const copyMessage = async () => {
@@ -965,7 +996,7 @@ const ShareCard = defineComponent({
         setCopiedText(true);
         window.setTimeout(() => setCopiedText(false), 2200);
       } catch (e) {
-        setCopiedText(false);
+        setFallbackText(shareText);
       }
     };
     return (
@@ -986,6 +1017,7 @@ const ShareCard = defineComponent({
           <button type="button" className="act" onClick={copyMessage}>{copiedText ? "Copied" : "Copy the sentence and link"}</button>
           <a className="act" href={shareUrl} target="_blank" rel="noopener noreferrer">Open the link to this check</a>
         </div>
+        {fallbackText ? <CopyFallback text={fallbackText} onDone={() => setFallbackText("")} /> : null}
       </section>
     );
   },
@@ -1161,7 +1193,7 @@ function App() {
   }, []);
   React.useEffect(() => {
     const el = document.getElementById("app-css");
-    if (el) el.textContent = CSS + THEMES[theme].css + LAYOUT + MOTION + STRUCTURE + WHY + FIX + AUDIT + LANG + PROOF + LANG2 + RULES;
+    if (el) el.textContent = CSS + THEMES[theme].css + LAYOUT + MOTION + STRUCTURE + WHY + FIX + AUDIT + LANG + PROOF + LANG2 + RULES + RISK;
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
   if (!ready) return <div className="page"><p className="hint">Loading the shared check…</p></div>;

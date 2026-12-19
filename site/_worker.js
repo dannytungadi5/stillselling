@@ -18,6 +18,14 @@ const PAGE_ROUTES = {
   "/v-icons-b": "/icon-set-b.html", "/v-icons-b/": "/icon-set-b.html",
 };
 
+function withSec(res) {
+  const ct = res.headers.get("content-type") || "";
+  if (!/text\/html|application\/json/.test(ct)) return res;
+  const h = new Headers(res.headers);
+  Object.keys(SEC_HEADERS).forEach((k) => h.set(k, SEC_HEADERS[k]));
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers: h });
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
@@ -36,11 +44,11 @@ export default {
       if (first.status >= 300 && first.status < 400) {
         const followed = await env.ASSETS.fetch(new Request(target, { method: "GET", redirect: "follow" }));
         const body = await followed.text();
-        return new Response(body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } });
+        return withSec(new Response(body, { status: 200, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" } }));
       }
-      return first;
+      return withSec(first);
     }
-    return env.ASSETS.fetch(request);
+    return withSec(await env.ASSETS.fetch(request));
   },
 };
 
@@ -236,19 +244,24 @@ function verdict(r, nowMs) {
   const ageDays = hasCreated ? daysBetween(created, nowMs) : null;
   const activeDays = hasActive ? (nowMs - active) / 86400000 : null;
 
-  if (!hasCreated && !hasActive) {
-    return { tone: "thin", facts, tail: "so there is not enough data to say whether this seller is still alive" };
-  }
-  if (hasActive && activeDays !== null && activeDays <= 30) {
-    if (ageDays !== null && ageDays < 30) {
-      return { tone: "young", facts, tail: "so this shop is new and recently active, and it looks alive" };
-    }
-    return { tone: "alive", facts, tail: "so this seller looks alive" };
-  }
-  if (hasActive && activeDays !== null && activeDays > 90) {
-    return { tone: "dormant", facts, tail: "so this seller looks dormant" };
-  }
-  return { tone: "thin", facts, tail: "so there is not enough movement to say either way" };
+  const riskClauses = [];
+  if (canc !== null && canc >= 5) riskClauses.push("it cancels " + canc + "% of orders");
+  if (resp === null) riskClauses.push("the record carries no reply rate");
+  const base =
+    !hasCreated && !hasActive
+      ? { tone: "thin", tail: "so there is not enough data to say whether this seller is still alive" }
+      : hasActive && activeDays !== null && activeDays <= 30
+      ? (ageDays !== null && ageDays < 30
+          ? { tone: "young", tail: "so this shop is new and recently active, and it looks alive" }
+          : { tone: "alive", tail: "so this seller looks alive" })
+      : hasActive && activeDays !== null && activeDays > 90
+      ? { tone: "dormant", tail: "so this seller looks dormant" }
+      : { tone: "thin", tail: "so there is not enough movement to say either way" };
+  const risky = riskClauses.length > 0;
+  const tone = risky ? "risk" : base.tone;
+  let sentence = facts.replace(/\.$/, "") + ", " + base.tail;
+  if (risky) sentence += ", and the risk is that " + riskClauses.join(" and ");
+  return { tone, facts, tail: base.tail, risk: { level: risky ? "high" : "none", clauses: riskClauses }, sentence: sentence + "." };
 }
 
 function usd(v) {
@@ -465,10 +478,11 @@ async function handleCheck(request, env) {
       id: r.shop_id === undefined || r.shop_id === null ? "no data" : r.shop_id,
       official: typeof r.is_official_shop === "boolean" ? r.is_official_shop : null,
     },
-    sentence: v.facts.replace(/\.$/, "") + ", " + v.tail + ".",
+    sentence: v.sentence,
     facts: v.facts,
     tail: v.tail,
     tone: v.tone,
+    risk: v.risk,
     stats: {
       followers: num(r.follower_count),
       ratings: num(r.good_rating_count) === null && num(r.bad_rating_count) === null ? null : (num(r.good_rating_count) || 0) + (num(r.neutral_rating_count) || 0) + (num(r.bad_rating_count) || 0),
@@ -656,7 +670,8 @@ async function sharePage(id, url, env) {
     html = html.replace(/<meta property="og:title"[^>]*>/, '<meta property="og:title" content="' + title + '">');
     html = html.replace(/<meta property="og:description"[^>]*>/, '<meta property="og:description" content="' + desc + '">');
     const canonical = "https://stillselling.pages.dev/s/" + id + (p.shareStamp ? "?c=" + p.shareStamp : "");
-    html = html.replace("</head>", '<link rel="canonical" href="' + canonical + '">\n<meta property="og:url" content="' + canonical + '">\n</head>');
+    html = html.replace(/<meta property="og:url"[^>]*>/, '<meta property="og:url" content="' + canonical + '">');
+    html = html.replace("</head>", '<link rel="canonical" href="' + canonical + '">\n</head>');
   }
   return new Response(html, {
     headers: Object.assign({

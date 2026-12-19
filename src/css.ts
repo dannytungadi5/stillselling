@@ -419,3 +419,13 @@ export const RULES = `
 .histSentence{opacity:.9}
 @media (max-width:760px){.histRow{grid-template-columns:12px 1fr}.histWhen,.histTone{grid-column:2}.histSentence{grid-column:2}}
 `;
+
+export const RISK = `
+.verdict.tone-risk{background:#e2481f;border-color:#ff8a5c}
+.verdict.tone-risk .sentence,.verdict.tone-risk .eyebrow,.verdict.tone-risk .riskNote,.verdict.tone-risk .riskLabel{color:#fff7f2}
+.verdict.tone-risk .riskChip{border-color:rgba(255,255,255,.6);color:#fff;background:rgba(0,0,0,.18)}
+.verdict.tone-risk .act,.verdict.tone-risk .actGo{border-color:rgba(255,255,255,.5)}
+.copyFallback{margin:12px 0 0;display:flex;flex-direction:column;gap:8px}
+.copyHint{font-size:13px;margin:0;opacity:.85}
+.copyBox{width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.4;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.25);color:inherit}
+`;
