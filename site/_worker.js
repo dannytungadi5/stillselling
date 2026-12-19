@@ -245,7 +245,7 @@ function verdict(r, nowMs) {
   const activeDays = hasActive ? (nowMs - active) / 86400000 : null;
 
   const riskClauses = [];
-  if (canc !== null && canc >= 5) riskClauses.push("it cancels " + canc + "% of orders");
+  if (canc !== null && canc >= 5) riskClauses.push("the cancellation rate is high");
   if (resp === null) riskClauses.push("the record carries no reply rate");
   const base =
     !hasCreated && !hasActive
