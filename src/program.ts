@@ -49,7 +49,7 @@ export function program(mode: "page" | "share" | "missing" = "page", snapshotGon
       ? "verdict, caveat, timeline, history, evidence, receipt, share, recheck, runner, proof, limits, lang"
       : mode === "missing"
       ? "missing, input, chips, runner, proof, limits"
-      : "hero, input, chips, costRail, why, runner, verdict, timeline, history, evidence, receipt, share, proof, limits, lang";
+      : "hero, input, runner, chips, costRail, why, verdict, timeline, history, evidence, receipt, share, proof, limits, lang";
   const t = T;
   const chips = EXAMPLES.map((e, i) => `chip${i + 1} = Chip("${q(e.label)}", "${q(e.note)}", Action([@Set($request, "${q(e.link)}"), @Set($pendingIg, "")]))`).join("\n");
   return `

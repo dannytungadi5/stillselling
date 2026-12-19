@@ -455,6 +455,12 @@ const Runner = defineComponent({
         result.setValue("");
         steps.setValue(["Reading the shop record (about 8 seconds)…"]);
         state.setValue("loading");
+        window.setTimeout(() => {
+          const el = document.querySelector(".live");
+          if (!el) return;
+          const box = el.getBoundingClientRect();
+          if (box.top > window.innerHeight - 120) el.scrollIntoView({ block: "center", behavior: "smooth" });
+        }, 140);
         let core: any = null;
         try {
           const res = await fetch("/api/check", {
