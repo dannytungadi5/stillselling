@@ -4,3 +4,4 @@ site/app.js
 .env
 .env.local
 .DS_Store
+src/build.ts
