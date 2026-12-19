@@ -717,7 +717,7 @@ const Verdict = defineComponent({
         </p>
         <h2 className="sentence">{d.sentence}</h2>
         <div className="riskRow">
-          <span className="riskLabel">Risk signal</span>
+          <span className="riskLabel">{riskChips(d).length ? "Risk signal" : "What the record shows"}</span>
           {riskChips(d).length
             ? riskChips(d).map((r, i) => <span className="riskChip" key={i}>{r}</span>)
             : <span className="riskChip quiet">nothing in the record</span>}
@@ -1042,8 +1042,8 @@ const ShareCard = defineComponent({
           <p className="shareName">{d.shop.name}</p>
           <p className="shareSentence">{d.sentence}</p>
           <div className="shareStats">
-            <span><b>{n(d.stats.followers)}</b> followers</span>
-            <span><b>{n(d.stats.ratings)}</b> ratings</span>
+            <span><b>{n(d.stats.followers)}</b> {d.stats.followers === 1 ? "follower" : "followers"}</span>
+            <span><b>{n(d.stats.ratings)}</b> {d.stats.ratings === 1 ? "rating" : "ratings"}</span>
             <span><b>{ago(d.timeline.lastActive, Date.parse(d.checkedAt))}</b> since last active</span>
           </div>
           <p className="shareFoot">Checked {stamp(d)} · looks alive is not proof · stillselling.pages.dev</p>
@@ -1103,7 +1103,7 @@ const ProofBar = defineComponent({
         <p className="proofLine">
           <b>{Number(d.runs).toLocaleString("en-US")}</b> Monid runs and <b>${usd.toFixed(4)}</b> spent
           {rp >= 1 ? <> (about Rp{rp.toLocaleString("en-US")})</> : null} on this key, read from Monid's own usage
-          endpoint. Every call this page makes is on the receipt.
+          endpoint. Every Monid call behind a check is on its receipt.
         </p>
         {BUILD.source && BUILD.source !== "pending" ? (
           <p className="build">build {BUILD.app} · source commit {BUILD.source}</p>

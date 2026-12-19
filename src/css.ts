@@ -428,6 +428,8 @@ export const RISK = `
 .recheck{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .verdict.tone-risk .riskChip{border-color:rgba(255,255,255,.6);color:#fff;background:rgba(0,0,0,.18)}
 .verdict.tone-risk .act,.verdict.tone-risk .actGo{border-color:rgba(255,255,255,.5)}
+.verdict.tone-risk .shopName,.verdict.tone-risk .act,.verdict.tone-risk .actGo,.verdict.tone-risk .changeFold,.verdict.tone-risk .changeFold p,.verdict.tone-risk .changeFold > summary{color:#ffffff}
+.verdict.tone-risk .changeFold,.verdict.tone-risk .changeFold > summary{border-color:rgba(255,255,255,.35)}
 .copyFallback{margin:12px 0 0;display:flex;flex-direction:column;gap:8px}
 .copyHint{font-size:13px;margin:0;opacity:.85}
 .copyBox{width:100%;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px;line-height:1.4;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:rgba(0,0,0,.25);color:inherit}

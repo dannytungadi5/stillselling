@@ -8,7 +8,7 @@ export const EXAMPLES = [
 
 const T = {
   tagline: "Every check shows its Monid receipt.",
-  placeholder: "shopee.co.id/toko.berkah",
+  placeholder: "shopee.co.id/tokoku",
   igLabel: "Instagram handle, if you have one",
   igPlaceholder: "wardahbeauty",
   button: "Check the seller",

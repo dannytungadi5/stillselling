@@ -681,10 +681,14 @@ async function sharePage(id, url, env) {
   }
   if (p && p.sentence) {
     const title = esc(p.shop.name + ": " + p.sentence);
+    const riskN = p.risk && Array.isArray(p.risk.clauses) ? p.risk.clauses.length : 0;
+    const shortTail = String(p.tail || "").replace(/^so\s+/, "").replace(/^this seller\s+/, "");
+    const short = shortTail + (riskN === 0 ? "" : riskN === 1 ? ", one risk" : ", " + riskN + " risks");
+    const ogTitle = esc(p.shop.name + ": " + short);
     const desc = esc(p.sentence + " Checked " + (p.checkedAtLabel || "") + ". About Rp43 a check, receipt on the page.");
     html = html.replace(/<title>[^<]*<\/title>/, "<title>" + title + "</title>");
     html = html.replace(/<meta name="description"[^>]*>/, '<meta name="description" content="' + desc + '">');
-    html = html.replace(/<meta property="og:title"[^>]*>/, '<meta property="og:title" content="' + title + '">');
+    html = html.replace(/<meta property="og:title"[^>]*>/, '<meta property="og:title" content="' + ogTitle + '">');
     html = html.replace(/<meta property="og:description"[^>]*>/, '<meta property="og:description" content="' + desc + '">');
     const ogUrl = clean + (p.shareStamp ? "?c=" + p.shareStamp : "");
     html = html.replace(/<meta property="og:url"[^>]*>/, '<meta property="og:url" content="' + ogUrl + '">');
