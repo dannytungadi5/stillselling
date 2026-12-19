@@ -48,6 +48,18 @@ Every check shows what it paid for. The receipt lists one line per paid call wit
 
 Results are cached for 10 minutes (1 hour for the example shops). A cached result makes no Monid call, and the receipt says so instead of showing a price that was not charged. If a provider times out, the card says it did not answer and that Monid may still have charged for the call.
 
+### The usage counter
+
+The page prints what this Monid key has actually spent: runs and dollars, read from Monid's own `/v1/usage` endpoint through `/api/stats` and cached for 5 minutes at the edge. It is not a counter the app keeps itself, so it cannot drift from what Monid billed. The figure covers the whole key, including development runs, and the page says so.
+
+### How the page is built
+
+The screen is one OpenUI Lang program rendered by `@openuidev/react-lang`, not hand-written markup. Every block is a statement, every piece of state is a variable, and the answer arrives as data the program reads.
+
+The program also arrives in parts. Three state variables (`$s1`, `$s2`, `$s3`) turn on as each source lands, so the verdict appears as soon as the Shopee record is in, the evidence cards follow, and the receipt and the share card appear once Maps has finished. Nothing is swapped wholesale.
+
+The page carries a **View as OpenUI Lang** panel that shows the live state and the program rendering the page, so the integration can be read in a few seconds.
+
 ### Abuse control
 
 Uncached checks are limited to 12 per hour per IP and 300 per day globally, counted in Cloudflare KV. Cached results are not counted, because they cost nothing. Over the limit the API answers 429 with a plain sentence.
@@ -62,7 +74,7 @@ npm run build          # bundles src/app.tsx into site/app.js
 node --check site/_worker.js
 ```
 
-`site/` is the whole deployable: `index.html`, the built `app.js`, and `_worker.js`, which is the Pages Function that serves `/api/check`, `/api/maps`, `/api/share/<shop id>` and `/s/<shop id>`.
+`site/` is the whole deployable: `index.html`, the built `app.js`, and `_worker.js`, which is the Pages Function that serves `/api/check`, `/api/maps`, `/api/share/<shop id>`, `/api/stats` and `/s/<shop id>`.
 
 To serve it locally, point `wrangler pages dev site` (or any static server plus a Worker runtime) at `site/` and set `MONID_KEY`.
 
