@@ -453,7 +453,7 @@ const Runner = defineComponent({
       (async () => {
         err.setValue("");
         result.setValue("");
-        steps.setValue(["Shopee shop record: running"]);
+        steps.setValue(["Reading the shop record (about 8 seconds)…"]);
         state.setValue("loading");
         let core: any = null;
         try {
@@ -476,9 +476,16 @@ const Runner = defineComponent({
           return;
         }
         const done: string[] = [];
-        done.push(core.cached ? "Shopee shop record: from cache" : "Shopee shop record: done");
-        if (core.evidence && core.evidence.ig && core.evidence.ig.state === "match") done.push("Instagram profile: done");
-        done.push("Google Maps: running");
+        done.push(core.cached ? "Shop record read from the cache" : "Shop record read");
+        if (core.evidence && core.evidence.ig && core.evidence.ig.state === "match") done.push("Instagram profile read");
+        done.push("Checking Google Maps (about 5 seconds)…");
+        /* The Maps request goes out the moment the shop record lands, before the
+           page re-renders, so the render and the call overlap instead of queueing. */
+        const mapsCall = fetch("/api/maps", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: core.shop.name, username: core.shop.username, shopId: core.shop.id }),
+        }).then((r) => r.json()).catch(() => null);
         steps.setValue(done);
         result.setValue(JSON.stringify(core));
         state.setValue("done");
@@ -486,12 +493,7 @@ const Runner = defineComponent({
         window.setTimeout(() => { if (alive) s2.setValue("yes"); }, 240);
 
         try {
-          const mr = await fetch("/api/maps", {
-            method: "POST",
-            headers: { "content-type": "application/json" },
-            body: JSON.stringify({ name: core.shop.name, username: core.shop.username, shopId: core.shop.id }),
-          });
-          const md = await mr.json();
+          const md = await mapsCall;
           if (!alive) return;
           const merged = JSON.parse(JSON.stringify(core));
           if (md && md.ok && md.maps) {
@@ -508,7 +510,7 @@ const Runner = defineComponent({
             merged.evidence.maps = { state: "error", note: "Google Maps did not answer for this check. It was not charged." };
           }
           result.setValue(JSON.stringify(merged));
-          steps.setValue(done.map((x) => x.replace("Google Maps: running", md && md.cached ? "Google Maps: from cache" : "Google Maps: done")));
+          steps.setValue(done.map((x) => x.replace("Checking Google Maps (about 5 seconds)…", md && md.cached ? "Google Maps read from the cache" : "Google Maps read")));
           window.setTimeout(() => { if (alive) s3.setValue("yes"); }, 220);
         } catch (e) {
           if (!alive) return;
@@ -522,18 +524,24 @@ const Runner = defineComponent({
     }, [request.value]);
 
     const list: string[] = Array.isArray(steps.value) ? steps.value : [];
-    const live = list.length > 0 && list.some((t) => /running/.test(t)) && state.value !== "error";
+    const isRunning = (t: string) => /…\s*$/.test(String(t));
+    const live = list.length > 0 && list.some(isRunning) && state.value !== "error";
     return (
       <div>
         {live ? (
-          <ul className="live">
-            {list.map((t, i) => (
-              <li key={i} className={/running/.test(t) ? "run" : "ok"}>
-                <Jejak name={/Instagram/.test(t) ? "insta" : /Maps/.test(t) ? "pin" : "shop"} size={16} />
-                <span>{t}</span>
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul className="live" role="status" aria-live="polite">
+              {list.map((t, i) => (
+                <li key={i} className={isRunning(t) ? "run" : "ok"}>
+                  <Jejak name={/Instagram/.test(t) ? "insta" : /Maps/.test(t) ? "pin" : "shop"} size={16} />
+                  <span>{t}</span>
+                </li>
+              ))}
+            </ul>
+            <p className="liveHint">
+              The verdict appears as soon as the shop record is read. Maps and the receipt fill in after it.
+            </p>
+          </>
         ) : null}
       </div>
     );

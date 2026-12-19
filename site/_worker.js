@@ -682,7 +682,8 @@ async function sharePage(id, url, env) {
   if (p && p.sentence) {
     const title = esc(p.shop.name + ": " + p.sentence);
     const riskN = p.risk && Array.isArray(p.risk.clauses) ? p.risk.clauses.length : 0;
-    const shortTail = String(p.tail || "").replace(/^so\s+/, "").replace(/^this seller\s+/, "");
+    let shortTail = String(p.tail || "").replace(/^so\s+/i, "").replace(/^this seller\s+/i, "");
+    if (shortTail) shortTail = shortTail.charAt(0).toLowerCase() + shortTail.slice(1);
     const short = shortTail + (riskN === 0 ? "" : riskN === 1 ? ", one risk" : ", " + riskN + " risks");
     const ogTitle = esc(p.shop.name + ": " + short);
     const desc = esc(p.sentence + " Checked " + (p.checkedAtLabel || "") + ". About Rp43 a check, receipt on the page.");

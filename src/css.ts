@@ -145,6 +145,7 @@ button{font-family:inherit}
 .live li .jejak{opacity:.5}
 .live li.run .jejak{opacity:1}
 .live li.run span:last-child{color:var(--ink)}
+.liveHint{margin:8px 0 0;font-size:11.5px;line-height:1.45;color:var(--muted)}
 `;
 
 /* ------------------------------------------------------------------ */
