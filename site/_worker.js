@@ -663,10 +663,11 @@ async function sharePage(id, url, env) {
   let html = await res.text();
   const stamp = String(url.searchParams.get("c") || "").replace(/[^0-9]/g, "");
   const p = await shareGet(env, id, stamp);
+  const clean = "https://stillselling.pages.dev/s/" + id;
+  html = html.replace(/<link rel="canonical"[^>]*>\s*/i, "");
   if (!p) {
-    const bare = "https://stillselling.pages.dev/s/" + id + (stamp ? "?c=" + stamp : "");
+    const bare = clean + (stamp ? "?c=" + stamp : "");
     html = html.replace(/<meta property="og:url"[^>]*>/, '<meta property="og:url" content="' + bare + '">');
-    html = html.replace("</head>", '<link rel="canonical" href="' + bare + '">\n</head>');
   }
   if (p && p.sentence) {
     const title = esc(p.shop.name + ": " + p.sentence);
@@ -675,10 +676,10 @@ async function sharePage(id, url, env) {
     html = html.replace(/<meta name="description"[^>]*>/, '<meta name="description" content="' + desc + '">');
     html = html.replace(/<meta property="og:title"[^>]*>/, '<meta property="og:title" content="' + title + '">');
     html = html.replace(/<meta property="og:description"[^>]*>/, '<meta property="og:description" content="' + desc + '">');
-    const canonical = "https://stillselling.pages.dev/s/" + id + (p.shareStamp ? "?c=" + p.shareStamp : "");
-    html = html.replace(/<meta property="og:url"[^>]*>/, '<meta property="og:url" content="' + canonical + '">');
-    html = html.replace("</head>", '<link rel="canonical" href="' + canonical + '">\n</head>');
+    const ogUrl = clean + (p.shareStamp ? "?c=" + p.shareStamp : "");
+    html = html.replace(/<meta property="og:url"[^>]*>/, '<meta property="og:url" content="' + ogUrl + '">');
   }
+  html = html.replace("</head>", '<link rel="canonical" href="' + clean + '">\n</head>');
   return new Response(html, {
     headers: Object.assign({
       "content-type": "text/html; charset=utf-8",
