@@ -540,6 +540,23 @@ const Runner = defineComponent({
 /* verdict + timeline                                                  */
 /* ------------------------------------------------------------------ */
 
+const CHANGE_SIGNAL: Record<string, string> = {
+  reply_missing: "The reply rate coming back into the record is what would move this. A reply rate near zero would keep the risk, a healthy one would clear it.",
+  cancel_high: "A cancellation rate that falls back under 5% is what would move this. Nothing else in the record clears it.",
+  cancel_missing: "The cancellation rate coming back into the record is what would move this. Until it does, a shop that looks active cannot be told apart from one that keeps cancelling.",
+  stale: "A last-active date that moves is what would move this. A shop silent this long reads the same whether or not the person behind it is still there.",
+};
+
+function changeText(d: any): string {
+  const r = d && d.risk ? d.risk : null;
+  const clauses: string[] = r && Array.isArray(r.clauses) ? r.clauses.map(String) : [];
+  if (clauses.some((c) => c.indexOf("cancels") >= 0)) return CHANGE_SIGNAL.cancel_high;
+  if (clauses.some((c) => c.indexOf("no cancellation rate") >= 0)) return CHANGE_SIGNAL.cancel_missing;
+  if (clauses.some((c) => c.indexOf("no reply rate") >= 0)) return CHANGE_SIGNAL.reply_missing;
+  if (d && d.tone === "dormant") return CHANGE_SIGNAL.stale;
+  return CHANGE[d.tone] || CHANGE.thin;
+}
+
 const CHANGE: Record<string, string> = {
   alive: "A year of silence, a reply rate that falls to near zero, or cancellations climbing would move this off looks alive. A new review would not.",
   dormant: "Only fresh activity moves this: a recent last-active date, a reply rate that comes back, or cancellations that stop. Another review would not.",
@@ -627,6 +644,19 @@ const History = defineComponent({
   },
 });
 
+const Recheck = defineComponent({
+  name: "Recheck",
+  description: "On a shared check, one clear way to run a fresh check on another shop.",
+  props: z.object({}),
+  component: () => (
+    <section className="card recheck">
+      <h2 className="eyebrow tight">Want to check another shop?</h2>
+      <p className="accBody">This page is someone else's check. A fresh check reads the shop's own record again and costs about Rp43, with the receipt on the screen.</p>
+      <a className="act actGo" href="/">Check another shop</a>
+    </section>
+  ),
+});
+
 const Caveat = defineComponent({
   name: "Caveat",
   description: "One honest line on what a shared check cannot see.",
@@ -700,7 +730,7 @@ const Verdict = defineComponent({
         {fallback ? <CopyFallback text={fallback} onDone={() => setFallback("")} /> : null}
         <details className="changeFold">
           <summary>What would change this verdict <span className="chev" aria-hidden="true" /></summary>
-          <p className="accBody">{CHANGE[d.tone] || CHANGE.thin}</p>
+          <p className="accBody">{changeText(d)}</p>
         </details>
       </section>
     );
@@ -1137,7 +1167,7 @@ const LangView = defineComponent({
 
 const library = createLibrary({
   root: "Page",
-  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, History, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, Caveat, Missing, ProofBar, Limits, LangView],
+  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, History, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, Caveat, Missing, Recheck, ProofBar, Limits, LangView],
 });
 
 /* ------------------------------------------------------------------ */

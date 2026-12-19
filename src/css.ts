@@ -414,6 +414,7 @@ export const RULES = `
 .histDot.tone-dormant{background:#ff9a5c}
 .histDot.tone-thin{background:#8fa2c0}
 .histDot.tone-young{background:#6fd3ff}
+.histDot.tone-risk{background:#ff5a2b}
 .histWhen{opacity:.72;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 .histTone{text-transform:uppercase;letter-spacing:.1em;font-size:11px;opacity:.72}
 .histSentence{opacity:.9}
@@ -421,8 +422,10 @@ export const RULES = `
 `;
 
 export const RISK = `
-.verdict.tone-risk{background:#e2481f;border-color:#ff8a5c}
-.verdict.tone-risk .sentence,.verdict.tone-risk .eyebrow,.verdict.tone-risk .riskNote,.verdict.tone-risk .riskLabel{color:#fff7f2}
+.verdict.tone-risk{background:#c33a12;border-color:#ff8a5c}
+.verdict.tone-risk .sentence,.verdict.tone-risk .eyebrow,.verdict.tone-risk .riskNote,.verdict.tone-risk .riskLabel{color:#ffffff}
+.verdict.tone-risk .riskNote,.verdict.tone-risk .riskLabel{opacity:1}
+.recheck{display:flex;flex-direction:column;gap:10px;align-items:flex-start}
 .verdict.tone-risk .riskChip{border-color:rgba(255,255,255,.6);color:#fff;background:rgba(0,0,0,.18)}
 .verdict.tone-risk .act,.verdict.tone-risk .actGo{border-color:rgba(255,255,255,.5)}
 .copyFallback{margin:12px 0 0;display:flex;flex-direction:column;gap:8px}

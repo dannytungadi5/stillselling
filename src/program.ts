@@ -8,7 +8,7 @@ export const EXAMPLES = [
 
 const T = {
   tagline: "Every check shows its Monid receipt.",
-  placeholder: "https://shopee.co.id/tokoberkah.sembako",
+  placeholder: "shopee.co.id/tokoberkah.sembako",
   igLabel: "Instagram handle, if you have one",
   igPlaceholder: "wardahbeauty",
   button: "Check the seller",
@@ -46,7 +46,7 @@ function q(s: string): string {
 export function program(mode: "page" | "share" | "missing" = "page"): string {
   const order =
     mode === "share"
-      ? "verdict, caveat, timeline, history, evidence, receipt, share, input, chips, runner, proof, limits, lang"
+      ? "verdict, caveat, timeline, history, evidence, receipt, share, recheck, runner, proof, limits, lang"
       : mode === "missing"
       ? "missing, input, chips, runner, proof, limits"
       : "hero, input, chips, costRail, why, runner, verdict, timeline, history, evidence, receipt, share, proof, limits, lang";
@@ -67,6 +67,7 @@ $s3 = "no"
 root = Page("${q(t.tagline)}", [${order}], "${q(t.foot)}")
 history = History($result)
 caveat = Caveat()
+recheck = Recheck()
 missing = Missing("This link does not point at a check we have stored.", "A share link looks like /s/ followed by the shop id, and a stored check can expire. Paste the shop link below and the check runs fresh, with its receipt on the screen.")
 hero = Hero("${q(t.kicker)}", "${q(t.head)}", "${q(t.promise)}")
 costRail = CostRail($ig, $result)

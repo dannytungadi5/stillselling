@@ -238,14 +238,15 @@ function verdict(r, nowMs) {
   const parts = [];
   if (hasCreated) parts.push(madePhrase(daysBetween(created, nowMs), created));
   if (hasActive) parts.push(activePhrase(Math.max(0, (nowMs - active) / 60000)));
-  parts.push(resp === null ? "no data on the reply rate" : "answers " + resp + "% of chats");
-  parts.push(canc === null ? "no data on cancellations" : "cancels " + canc + "% of orders");
+  if (resp !== null) parts.push("answers " + resp + "% of chats");
+  if (canc !== null && canc < 5) parts.push("cancels " + canc + "% of orders");
   const facts = cap(parts.join(", "));
   const ageDays = hasCreated ? daysBetween(created, nowMs) : null;
   const activeDays = hasActive ? (nowMs - active) / 86400000 : null;
 
   const riskClauses = [];
-  if (canc !== null && canc >= 5) riskClauses.push("the cancellation rate is high");
+  if (canc !== null && canc >= 5) riskClauses.push("it cancels " + canc + "% of orders");
+  if (canc === null) riskClauses.push("the record carries no cancellation rate");
   if (resp === null) riskClauses.push("the record carries no reply rate");
   const base =
     !hasCreated && !hasActive
@@ -662,6 +663,11 @@ async function sharePage(id, url, env) {
   let html = await res.text();
   const stamp = String(url.searchParams.get("c") || "").replace(/[^0-9]/g, "");
   const p = await shareGet(env, id, stamp);
+  if (!p) {
+    const bare = "https://stillselling.pages.dev/s/" + id + (stamp ? "?c=" + stamp : "");
+    html = html.replace(/<meta property="og:url"[^>]*>/, '<meta property="og:url" content="' + bare + '">');
+    html = html.replace("</head>", '<link rel="canonical" href="' + bare + '">\n</head>');
+  }
   if (p && p.sentence) {
     const title = esc(p.shop.name + ": " + p.sentence);
     const desc = esc(p.sentence + " Checked " + (p.checkedAtLabel || "") + ". About Rp43 a check, receipt on the page.");
@@ -676,7 +682,7 @@ async function sharePage(id, url, env) {
   return new Response(html, {
     headers: Object.assign({
       "content-type": "text/html; charset=utf-8",
-      "cache-control": "public, max-age=300",
+      "cache-control": "no-cache, must-revalidate",
     }, SEC_HEADERS),
   });
 }
