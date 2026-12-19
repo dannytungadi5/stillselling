@@ -1037,7 +1037,9 @@ const ProofBar = defineComponent({
           {rp >= 1 ? <> (about Rp{rp.toLocaleString("en-US")})</> : null} on this key, read from Monid's own usage
           endpoint. Every call this page makes is on the receipt.
         </p>
-        <p className="build">build {BUILD.app} · source commit {BUILD.source}</p>
+        {BUILD.source && BUILD.source !== "pending" ? (
+          <p className="build">build {BUILD.app} · source commit {BUILD.source}</p>
+        ) : null}
       </section>
     );
   },
