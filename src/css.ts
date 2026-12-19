@@ -390,3 +390,32 @@ export const PROOF = `
 .proofLine{margin:0;font-size:12px;line-height:1.55;color:var(--muted)}
 .proofLine b{color:var(--ink);font-weight:800}
 `;
+
+export const LANG2 = `
+.langLabel{margin:12px 0 6px;font-size:9.5px;letter-spacing:.12em;text-transform:uppercase;font-weight:800;color:var(--muted)}
+.langState{max-height:220px}
+`;
+
+export const RULES = `
+.riskRow{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0 0}
+.riskLabel{font-size:11px;letter-spacing:.14em;text-transform:uppercase;opacity:.65}
+.riskChip{font-size:13px;line-height:1.2;padding:5px 11px;border-radius:999px;border:1px solid rgba(255,176,80,.55);color:#ffc776;background:rgba(255,150,50,.13)}
+.riskChip.quiet{border-color:rgba(255,255,255,.18);color:inherit;opacity:.72;background:transparent}
+.riskNote{font-size:13px;line-height:1.45;opacity:.72;margin:8px 0 2px;max-width:62ch}
+.estimateRow{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;font-size:13px;opacity:.82;padding:10px 0;border-bottom:1px dashed rgba(255,255,255,.14)}
+.build{font-size:11px;opacity:.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin:6px 0 0}
+.caveatLine{font-size:14px;line-height:1.5;opacity:.8;margin:0;max-width:70ch}
+.notice{display:flex;flex-direction:column;gap:8px}
+.noticeHead{font-size:19px;line-height:1.3;margin:0;font-weight:600}
+.historyCard .histList{list-style:none;margin:10px 0 0;padding:0;display:flex;flex-direction:column;gap:8px}
+.histRow{display:grid;grid-template-columns:12px 168px 88px 1fr;gap:10px;align-items:start;font-size:13px;line-height:1.4}
+.histDot{width:10px;height:10px;border-radius:999px;margin-top:5px;background:rgba(255,255,255,.35)}
+.histDot.tone-alive{background:#a8f04a}
+.histDot.tone-dormant{background:#ff9a5c}
+.histDot.tone-thin{background:#8fa2c0}
+.histDot.tone-young{background:#6fd3ff}
+.histWhen{opacity:.72;font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+.histTone{text-transform:uppercase;letter-spacing:.1em;font-size:11px;opacity:.72}
+.histSentence{opacity:.9}
+@media (max-width:760px){.histRow{grid-template-columns:12px 1fr}.histWhen,.histTone{grid-column:2}.histSentence{grid-column:2}}
+`;

@@ -104,6 +104,24 @@ cd site && zip -r ../stillselling.zip index.html app.js _worker.js icon-set-a.ht
 
 Upload that zip as a new Pages deployment, with `MONID_KEY` set as an environment secret and the KV namespace bound as `RATE`. The Worker also sets the page metadata for `/s/<shop id>` so a shared check unfurls with the shop name and its sentence.
 
+## Build and run
+
+```
+npm install
+npm run build      # src/ -> site/app.js
+npm run pack       # site/ -> stillselling.zip for the Pages upload
+```
+
+The page prints the build it came from at the bottom, next to the usage counter: `build <app.js sha256 prefix> · source commit <commit>`. The commit named there is the one whose tree is identical to the deployed bundle except for that stamp line.
+
+## Share records and history
+
+Every check is stored twice: under its own stamp (`share:<shop id>:<stamp>`) and as the shop's latest. A share link carries the stamp (`/s/<shop id>?c=<stamp>`), so the page shows the check it was made from and a later check cannot rewrite it. `/api/history/<shop id>` returns the last eight stored checks for a shop, and the page draws them as a short history once a shop has been checked more than once.
+
+## Response headers
+
+`_worker.js` sends a content security policy, `X-Frame-Options: DENY` with `frame-ancestors 'none'`, HSTS, `X-Content-Type-Options: nosniff`, a referrer policy and a permissions policy on both the HTML and the JSON responses. Provider error text is never passed to the browser; the page gets a fixed sentence and the detail stays in the Worker log.
+
 ## Limits
 
 - Shopee only. A seller who exists only on Instagram or WhatsApp gives thin data, and the page says so.

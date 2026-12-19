@@ -12,7 +12,8 @@ import {
 } from "@openuidev/react-lang";
 import { z } from "zod/v4";
 import { program } from "./program";
-import { CSS, LAYOUT, MOTION, STRUCTURE, WHY, FIX, AUDIT, LANG, PROOF, LANG2 } from "./css";
+import { CSS, LAYOUT, MOTION, STRUCTURE, WHY, FIX, AUDIT, LANG, PROOF, LANG2, RULES } from "./css";
+import { BUILD } from "./build";
 import { THEMES, ThemeId } from "./themes";
 
 /* ------------------------------------------------------------------ */
@@ -284,14 +285,25 @@ const ShopInput = defineComponent({
     request: reactive(z.string()),
     ig: reactive(z.string()),
     pendingIg: reactive(z.string()),
+    err: reactive(z.string()),
   }),
   component: ({ props }) => {
     const state = useStateField<string>("state", props.state || "idle");
+    const err = useStateField<string>("err", props.err || "");
     const request = useStateField<string>("request", props.request || "");
     const ig = useStateField<string>("ig", props.ig || "");
     const pendingIg = useStateField<string>("pendingIg", props.pendingIg || "");
     const [value, setValue] = React.useState("");
     const busy = state.value === "loading";
+
+    React.useEffect(() => {
+      if (!err.value) return;
+      const el = document.getElementById("ssErr");
+      if (el) {
+        el.scrollIntoView({ block: "center", behavior: "smooth" });
+        el.focus({ preventScroll: true });
+      }
+    }, [err.value]);
 
     React.useEffect(() => {
       const onAnother = () => {
@@ -333,6 +345,7 @@ const ShopInput = defineComponent({
               placeholder={props.placeholder}
               value={value}
               onChange={(ev) => setValue(ev.target.value)}
+              onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); submit(); } }}
               disabled={busy}
             />
             <button className="go" type="submit" disabled={busy}>{busy ? props.busyLabel : props.button}</button>
@@ -353,6 +366,9 @@ const ShopInput = defineComponent({
             />
           </div>
         </form>
+        {err.value ? (
+          <p className="err" id="ssErr" role="alert" tabIndex={-1}>{err.value}</p>
+        ) : null}
         {!busy ? <p className="hint">{props.hint}</p> : null}
       </section>
     );
@@ -515,7 +531,6 @@ const Runner = defineComponent({
             ))}
           </ul>
         ) : null}
-        {state.value === "error" && err.value ? <p className="err" role="alert">{err.value}</p> : null}
       </div>
     );
   },
@@ -531,6 +546,89 @@ const CHANGE: Record<string, string> = {
   thin: "The record is missing the fields that decide it. If the reply rate or the last-active date comes back, this can move off not enough data.",
   young: "Time. A shop this new has not had the chance to go quiet yet, so the same four fields a year from now are what would decide it.",
 };
+
+function riskChips(d: any): string[] {
+  const st = d && d.stats ? d.stats : {};
+  const out: string[] = [];
+  if (st.cancel !== null && st.cancel !== undefined && Number(st.cancel) >= 5) out.push("cancels " + st.cancel + "% of orders");
+  if (st.cancel === null || st.cancel === undefined) out.push("cancellations not in the record");
+  if (st.response === null || st.response === undefined) out.push("reply rate not in the record");
+  return out;
+}
+
+function openLang() {
+  const panel = document.getElementById("langPanel");
+  if (!panel) return;
+  const det = panel.querySelector("details") as HTMLDetailsElement | null;
+  if (det) det.open = true;
+  panel.scrollIntoView({ block: "start", behavior: "smooth" });
+  window.setTimeout(() => {
+    const sum = panel.querySelector("summary") as HTMLElement | null;
+    if (sum) sum.focus({ preventScroll: true });
+  }, 320);
+}
+
+const History = defineComponent({
+  name: "History",
+  description: "The last few checks of this shop, each stored on its own, with the tone each one landed on.",
+  props: z.object({ data: z.string() }),
+  component: ({ props }) => {
+    const d = readPayload(props.data);
+    const [rows, setRows] = React.useState<any[] | null>(null);
+    const id = d && d.shop && d.shop.id ? String(d.shop.id) : "";
+    React.useEffect(() => {
+      if (!id || id === "no data") return;
+      let alive = true;
+      fetch("/api/history/" + id)
+        .then((r) => r.json())
+        .then((j) => { if (alive && j && j.ok && Array.isArray(j.records)) setRows(j.records); })
+        .catch(() => {});
+      return () => { alive = false; };
+    }, [id]);
+    if (!rows || rows.length < 2) return null;
+    return (
+      <section className="card historyCard">
+        <h2 className="eyebrow tight ic"><Jejak name="pulse" size={16} /> Check history</h2>
+        <ol className="histList">
+          {rows.slice().reverse().map((r, i) => (
+            <li className="histRow" key={i}>
+              <span className={"histDot tone-" + String(r.tone || "thin")} aria-hidden="true" />
+              <span className="histWhen">{String(r.checkedAt || "")}</span>
+              <span className="histTone">{String(r.tone || "")}</span>
+              <span className="histSentence">{String(r.sentence || "")}</span>
+            </li>
+          ))}
+        </ol>
+        <p className="accBody">Each check is stored on its own, so a link you shared keeps the evidence it was made with, and you can see whether the shop is getting better or worse.</p>
+      </section>
+    );
+  },
+});
+
+const Caveat = defineComponent({
+  name: "Caveat",
+  description: "One honest line on what a shared check cannot see.",
+  props: z.object({}),
+  component: () => (
+    <p className="caveatLine">
+      A shared check reads the public shop record. It cannot see how many real orders went through, or who owns the
+      bank account or e-wallet the seller asks you to pay into.
+    </p>
+  ),
+});
+
+const Missing = defineComponent({
+  name: "Missing",
+  description: "Shown when a share link has no stored check behind it.",
+  props: z.object({ head: z.string(), body: z.string() }),
+  component: ({ props }) => (
+    <section className="card notice" role="status">
+      <h2 className="eyebrow tight">No stored check for this link</h2>
+      <p className="noticeHead">{props.head}</p>
+      <p className="accBody">{props.body}</p>
+    </section>
+  ),
+});
 
 const Verdict = defineComponent({
   name: "Verdict",
@@ -557,10 +655,18 @@ const Verdict = defineComponent({
           <span>checked {stamp(d)}</span>
         </p>
         <h2 className="sentence">{d.sentence}</h2>
+        <div className="riskRow">
+          <span className="riskLabel">Risk signal</span>
+          {riskChips(d).length
+            ? riskChips(d).map((r, i) => <span className="riskChip" key={i}>{r}</span>)
+            : <span className="riskChip quiet">nothing in the record</span>}
+        </div>
+        <p className="riskNote">The colour follows activity. These signals come from the same shop record, sit beside the sentence, and never change it.</p>
         <div className="actions">
           {d.shop.url ? <a className="act actGo" href={d.shop.url} target="_blank" rel="noopener noreferrer">Open the shop</a> : null}
           <button type="button" className="act" onClick={() => window.dispatchEvent(new CustomEvent("ss:another"))}>Check another</button>
           <button type="button" className="act" onClick={copy} aria-live="polite">{copied ? "Copied" : "Copy the sentence"}</button>
+          <button type="button" className="act" onClick={openLang}>How this is built</button>
         </div>
         <details className="changeFold">
           <summary>What would change this verdict <span className="chev" aria-hidden="true" /></summary>
@@ -688,6 +794,7 @@ function MapsBlock({ data }: { data: string }) {
         <div className="sourceHead">
           <h2 className="eyebrow tight ic"><Jejak name="pin" size={16} /> Google Maps</h2>
           <span className="badge none">{m.state === "error" ? "no answer" : m.state === "unread" ? "not read" : "no match"}</span>
+          {m.fromCache ? <span className="badge none">from cache · no charge</span> : null}
         </div>
         <p className="empty">{m.note || "no data"}</p>
       </section>
@@ -698,6 +805,7 @@ function MapsBlock({ data }: { data: string }) {
       <div className="sourceHead">
         <h2 className="eyebrow tight ic"><Jejak name="pin" size={16} /> Google Maps</h2>
         <span className="badge">same name</span>
+        {m.fromCache ? <span className="badge none">from cache · no charge</span> : null}
       </div>
       <p className="placeTitle">{m.title}</p>
       <dl className="kv">
@@ -799,6 +907,10 @@ const Receipt = defineComponent({
           <h2 className="eyebrow tight ic"><Jejak name="receipt" size={16} /> Monid receipt</h2>
           <span className="calls">{d.receipt.cached ? "cached" : d.receipt.calls + (d.receipt.calls === 1 ? " call" : " calls")}</span>
         </div>
+        <div className="estimateRow">
+          <span>Estimate before you press check</span>
+          <span className="mono">about Rp43 · 2 calls, about Rp50 with an Instagram handle</span>
+        </div>
         {d.receipt.cached ? (
           <p className="cacheLine">
             No Monid call this time. This result is served from the cache taken at {d.receipt.cachedLabel || stamp(d)}.
@@ -811,12 +923,12 @@ const Receipt = defineComponent({
         )}
         {d.receipt.cached ? null : (
           <div className="receiptTotal">
-            <span>Total for this check</span>
+            <span>Actual total for this check</span>
             <span className="mono strong">{d.receipt.totalText} ≈ {d.receipt.rupiah}</span>
           </div>
         )}
         <p className="receiptNote">
-          Prices are what Monid charged, taken from its own run receipts. Rupiah at an approximate Rp{d.receipt.rate.toLocaleString("en-US")} per dollar.
+          The estimate is what a check usually costs; the actual total above is what Monid charged for this one, taken from its own run receipts. Rupiah at an approximate Rp{d.receipt.rate.toLocaleString("en-US")} per dollar.
           {d.receipt.notes && d.receipt.notes.length ? " " + d.receipt.notes.join(" ") : ""}
         </p>
       </section>
@@ -832,10 +944,12 @@ const ShareCard = defineComponent({
     const d = readPayload(props.data);
     const [copied, setCopied] = React.useState(false);
     if (!d) return null;
-    const shareUrl = "https://stillselling.pages.dev/s/" + encodeURIComponent(String(d.shop.id));
+    const shareUrl = "https://stillselling.pages.dev/s/" + encodeURIComponent(String(d.shop.id)) + (d.shareStamp ? "?c=" + encodeURIComponent(String(d.shareStamp)) : "");
+    const shareText = d.sentence + " " + shareUrl;
     const text =
       d.shop.name + " · checked " + stamp(d) + ": " + d.sentence +
       " Looks alive is not proof. " + shareUrl;
+    const [copiedText, setCopiedText] = React.useState(false);
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(text);
@@ -843,6 +957,15 @@ const ShareCard = defineComponent({
         window.setTimeout(() => setCopied(false), 2200);
       } catch (e) {
         setCopied(false);
+      }
+    };
+    const copyMessage = async () => {
+      try {
+        await navigator.clipboard.writeText(shareText);
+        setCopiedText(true);
+        window.setTimeout(() => setCopiedText(false), 2200);
+      } catch (e) {
+        setCopiedText(false);
       }
     };
     return (
@@ -860,6 +983,7 @@ const ShareCard = defineComponent({
         </div>
         <div className="actions">
           <button type="button" className="copy" onClick={copy}><Jejak name="copy" size={16} /> {copied ? "Copied" : "Copy this card"}</button>
+          <button type="button" className="act" onClick={copyMessage}>{copiedText ? "Copied" : "Copy the sentence and link"}</button>
           <a className="act" href={shareUrl} target="_blank" rel="noopener noreferrer">Open the link to this check</a>
         </div>
       </section>
@@ -913,6 +1037,7 @@ const ProofBar = defineComponent({
           {rp >= 1 ? <> (about Rp{rp.toLocaleString("en-US")})</> : null} on this key, read from Monid's own usage
           endpoint. Every call this page makes is on the receipt.
         </p>
+        <p className="build">build {BUILD.app} · source commit {BUILD.source}</p>
       </section>
     );
   },
@@ -957,7 +1082,7 @@ const LangView = defineComponent({
         : '""'),
     ].join("\n");
     return (
-      <section className="langPanel">
+      <section className="langPanel" id="langPanel">
         <details className="fold">
           <summary>View as OpenUI Lang <span className="chev" aria-hidden="true" /></summary>
           <p className="langNote accBody">
@@ -969,7 +1094,7 @@ const LangView = defineComponent({
           <p className="langLabel accBody">State right now</p>
           <pre className="langCode langState accBody">{live}</pre>
           <p className="langLabel accBody">Program</p>
-          <pre className="langCode accBody">{program()}</pre>
+          <pre className="langCode accBody">{program((window as any).__ssMode || "page")}</pre>
         </details>
       </section>
     );
@@ -978,7 +1103,7 @@ const LangView = defineComponent({
 
 const library = createLibrary({
   root: "Page",
-  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, ProofBar, Limits, LangView],
+  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, History, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, Caveat, Missing, ProofBar, Limits, LangView],
 });
 
 /* ------------------------------------------------------------------ */
@@ -992,16 +1117,18 @@ function themeFromPath(): ThemeId {
 }
 
 function App() {
-  const source = React.useMemo(() => program(), []);
-  const stateRef = React.useRef<Record<string, unknown>>({});
   const theme = React.useMemo<ThemeId>(() => themeFromPath(), []);
   const shared = React.useMemo(() => (window.location.pathname || "").match(/^\/s\/(\d+)/), []);
+  const stampParam = React.useMemo(() => new URLSearchParams(window.location.search).get("c") || "", []);
+  const [mode, setMode] = React.useState<"page" | "share" | "missing">(shared ? "share" : "page");
+  const source = React.useMemo(() => { (window as any).__ssMode = mode; return program(mode); }, [mode]);
+  const stateRef = React.useRef<Record<string, unknown>>({});
   const [ready, setReady] = React.useState(!shared);
   const [streaming, setStreaming] = React.useState(false);
   React.useEffect(() => {
     if (!shared) return;
     let alive = true;
-    fetch("/api/share/" + shared[1])
+    fetch("/api/share/" + shared[1] + (stampParam ? "?c=" + encodeURIComponent(stampParam) : ""))
       .then((r) => r.json())
       .then((d) => {
         if (!alive) return;
@@ -1027,12 +1154,12 @@ function App() {
         }
       })
       .catch(() => {})
-      .finally(() => { if (alive) setReady(true); });
+      .finally(() => { if (alive) { setMode((m) => (stateRef.current && (stateRef.current as any).$state === "done" ? "share" : "missing")); setReady(true); } });
     return () => { alive = false; };
   }, []);
   React.useEffect(() => {
     const el = document.getElementById("app-css");
-    if (el) el.textContent = CSS + THEMES[theme].css + LAYOUT + MOTION + STRUCTURE + WHY + FIX + AUDIT + LANG + PROOF + LANG2;
+    if (el) el.textContent = CSS + THEMES[theme].css + LAYOUT + MOTION + STRUCTURE + WHY + FIX + AUDIT + LANG + PROOF + LANG2 + RULES;
     document.documentElement.setAttribute("data-theme", theme);
   }, [theme]);
   if (!ready) return <div className="page"><p className="hint">Loading the shared check…</p></div>;

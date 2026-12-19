@@ -43,7 +43,13 @@ function q(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-export function program(): string {
+export function program(mode: "page" | "share" | "missing" = "page"): string {
+  const order =
+    mode === "share"
+      ? "verdict, caveat, timeline, history, evidence, receipt, share, input, chips, runner, proof, limits, lang"
+      : mode === "missing"
+      ? "missing, input, chips, runner, proof, limits"
+      : "hero, input, chips, costRail, why, runner, verdict, timeline, history, evidence, receipt, share, proof, limits, lang";
   const t = T;
   const chips = EXAMPLES.map((e, i) => `chip${i + 1} = Chip("${q(e.label)}", "${q(e.note)}", Action([@Set($request, "${q(e.link)}"), @Set($pendingIg, "")]))`).join("\n");
   return `
@@ -58,13 +64,16 @@ $s1 = "no"
 $s2 = "no"
 $s3 = "no"
 
-root = Page("${q(t.tagline)}", [hero, input, chips, costRail, why, runner, verdict, timeline, evidence, receipt, share, proof, limits, lang], "${q(t.foot)}")
+root = Page("${q(t.tagline)}", [${order}], "${q(t.foot)}")
+history = History($result)
+caveat = Caveat()
+missing = Missing("This link does not point at a check we have stored.", "A share link looks like /s/ followed by the shop id, and a stored check can expire. Paste the shop link below and the check runs fresh, with its receipt on the screen.")
 hero = Hero("${q(t.kicker)}", "${q(t.head)}", "${q(t.promise)}")
 costRail = CostRail($ig, $result)
 why = Why("${q(t.whyTitle)}", [r1, r2])
 r1 = Reason("${q(t.reasons[0][0])}", "${q(t.reasons[0][1])}")
 r2 = Reason("${q(t.reasons[1][0])}", "${q(t.reasons[1][1])}")
-input = ShopInput("${q(t.placeholder)}", "${q(t.igLabel)}", "${q(t.igPlaceholder)}", "${q(t.button)}", "${q(t.busyLabel)}", "${q(t.hint)}", $state, $request, $ig, $pendingIg)
+input = ShopInput("${q(t.placeholder)}", "${q(t.igLabel)}", "${q(t.igPlaceholder)}", "${q(t.button)}", "${q(t.busyLabel)}", "${q(t.hint)}", $state, $request, $ig, $pendingIg, $err)
 chips = Chips("${q(t.chipsTitle)}", [chip1, chip2, chip3])
 ${chips}
 runner = Runner($request, $pendingIg, $state, $err, $result, $steps, $s1, $s2, $s3)

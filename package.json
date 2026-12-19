@@ -1,19 +1,22 @@
 {
   "name": "stillselling",
   "version": "1.0.0",
-  "private": true,
-  "description": "One sentence on whether a Shopee seller still looks alive, before you pay them outside the app.",
+  "description": "StillSelling: one sentence on whether a Shopee seller still looks alive, with the Monid receipt on the screen.",
+  "main": "index.js",
   "scripts": {
     "build": "esbuild src/app.tsx --bundle --minify --format=iife --target=es2019 --define:process.env.NODE_ENV='\"production\"' --outfile=site/app.js",
-    "check": "node --check site/_worker.js"
+    "pack": "cd site && rm -f ../stillselling.zip && zip -q -r ../stillselling.zip index.html app.js _worker.js icon-set-a.html icon-set-b.html og.png"
   },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
   "dependencies": {
     "@openuidev/react-lang": "^1.3.1",
+    "esbuild": "^0.28.2",
+    "jsdom": "^31.3.0",
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
     "zod": "^4.6.7"
   },
-  "devDependencies": {
-    "esbuild": "^0.28.2"
-  }
+  "private": true
 }

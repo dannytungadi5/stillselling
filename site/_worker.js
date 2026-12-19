@@ -26,6 +26,7 @@ export default {
     if (url.pathname === "/api/health") return json({ ok: true });
     if (url.pathname === "/api/stats") return handleStats(env);
     if (url.pathname.startsWith("/api/share/")) return handleShare(url, env);
+    if (url.pathname.startsWith("/api/history/")) return handleHistory(url, env);
     const shareMatch = url.pathname.match(/^\/s\/(\d+)\/?$/);
     if (shareMatch) return sharePage(shareMatch[1], url, env);
     const route = PAGE_ROUTES[url.pathname];
@@ -43,10 +44,22 @@ export default {
   },
 };
 
+const SEC_HEADERS = {
+  "x-content-type-options": "nosniff",
+  "referrer-policy": "strict-origin-when-cross-origin",
+  "x-frame-options": "DENY",
+  "content-security-policy": "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "strict-transport-security": "max-age=31536000; includeSubDomains",
+  "permissions-policy": "geolocation=(), microphone=(), camera=()",
+};
+
 function json(obj, status) {
   return new Response(JSON.stringify(obj), {
     status: status || 200,
-    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    headers: Object.assign({
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+    }, SEC_HEADERS),
   });
 }
 
@@ -224,18 +237,18 @@ function verdict(r, nowMs) {
   const activeDays = hasActive ? (nowMs - active) / 86400000 : null;
 
   if (!hasCreated && !hasActive) {
-    return { tone: "thin", facts, tail: "Not enough data to say whether this seller is still alive." };
+    return { tone: "thin", facts, tail: "so there is not enough data to say whether this seller is still alive" };
   }
   if (hasActive && activeDays !== null && activeDays <= 30) {
     if (ageDays !== null && ageDays < 30) {
-      return { tone: "young", facts, tail: "This shop is new, and it moved recently, so it looks alive." };
+      return { tone: "young", facts, tail: "so this shop is new and recently active, and it looks alive" };
     }
-    return { tone: "alive", facts, tail: "This seller looks alive." };
+    return { tone: "alive", facts, tail: "so this seller looks alive" };
   }
   if (hasActive && activeDays !== null && activeDays > 90) {
-    return { tone: "dormant", facts, tail: "This seller looks dormant." };
+    return { tone: "dormant", facts, tail: "so this seller looks dormant" };
   }
-  return { tone: "thin", facts, tail: "Not enough movement in the data to say either way." };
+  return { tone: "thin", facts, tail: "so there is not enough movement to say either way" };
 }
 
 function usd(v) {
@@ -452,7 +465,7 @@ async function handleCheck(request, env) {
       id: r.shop_id === undefined || r.shop_id === null ? "no data" : r.shop_id,
       official: typeof r.is_official_shop === "boolean" ? r.is_official_shop : null,
     },
-    sentence: v.facts + ". " + v.tail,
+    sentence: v.facts.replace(/\.$/, "") + ", " + v.tail + ".",
     facts: v.facts,
     tail: v.tail,
     tone: v.tone,
@@ -461,6 +474,7 @@ async function handleCheck(request, env) {
       ratings: num(r.good_rating_count) === null && num(r.bad_rating_count) === null ? null : (num(r.good_rating_count) || 0) + (num(r.neutral_rating_count) || 0) + (num(r.bad_rating_count) || 0),
       items: num(r.item_count),
       response: num(r.response_rate),
+      cancel: num(r.cancellation_rate),
       lastActiveText: isFinite(Date.parse(r.last_active_at)) ? activePhrase(Math.max(0, (nowMs - Date.parse(r.last_active_at)) / 60000)) : "no data",
     },
     timeline: {
@@ -496,9 +510,31 @@ const SHARE_TTL = 31536000;
 
 async function sharePut(env, id, payload) {
   if (!id || id === "no data") return;
+  if (!env.RATE) {
+    console.warn("stillselling: the RATE KV binding is missing, so share records and rate limits are not stored.");
+    return;
+  }
   try {
-    if (env.RATE) await env.RATE.put(SHARE_PREFIX + String(id), JSON.stringify(payload), { expirationTtl: SHARE_TTL });
-  } catch (e) {}
+    const stamp = String(payload && payload.checkedAt ? Date.parse(payload.checkedAt) || Date.now() : Date.now());
+    payload.shareStamp = stamp;
+    const body = JSON.stringify(payload);
+    await env.RATE.put(SHARE_PREFIX + String(id) + ":" + stamp, body, { expirationTtl: SHARE_TTL });
+    await env.RATE.put(SHARE_PREFIX + String(id) + ":latest", body, { expirationTtl: SHARE_TTL });
+    const idxKey = SHARE_PREFIX + String(id) + ":index";
+    let idx = [];
+    try {
+      const raw = await env.RATE.get(idxKey);
+      if (raw) idx = JSON.parse(raw);
+    } catch (e) {
+      idx = [];
+    }
+    if (!Array.isArray(idx)) idx = [];
+    if (idx.indexOf(stamp) === -1) idx.push(stamp);
+    idx = idx.slice(-12);
+    await env.RATE.put(idxKey, JSON.stringify(idx), { expirationTtl: SHARE_TTL });
+  } catch (e) {
+    console.warn("stillselling: share write failed.");
+  }
 }
 
 /* A share page keeps the Maps card the live check ended with: when the Maps run
@@ -523,14 +559,50 @@ async function mergeShareMaps(env, id, maps, row, cost) {
   } catch (e) {}
 }
 
-async function shareGet(env, id) {
+async function shareGet(env, id, stamp) {
   try {
     if (env.RATE) {
-      const v = await env.RATE.get(SHARE_PREFIX + String(id));
-      if (v) return JSON.parse(v);
+      if (stamp) {
+        const v = await env.RATE.get(SHARE_PREFIX + String(id) + ":" + String(stamp));
+        if (v) return JSON.parse(v);
+      }
+      const latest = await env.RATE.get(SHARE_PREFIX + String(id) + ":latest");
+      if (latest) return JSON.parse(latest);
     }
   } catch (e) {}
   return await cacheGet("https://cache.stillselling.internal/share?id=" + id);
+}
+
+/* Every check is stored on its own key, so a shop keeps its history and an
+   old share link keeps the record it was made with. This returns the last few. */
+async function handleHistory(url, env) {
+  const id = String(url.pathname.split("/").pop() || "").replace(/[^0-9]/g, "");
+  if (!id) return json({ ok: false, error: "No shop id." }, 400);
+  if (!env.RATE) return json({ ok: true, records: [], configured: false });
+  try {
+    const raw = await env.RATE.get(SHARE_PREFIX + id + ":index");
+    const idx = raw ? JSON.parse(raw) : [];
+    const stamps = (Array.isArray(idx) ? idx : []).slice(-8);
+    const records = [];
+    for (const st of stamps) {
+      const v = await env.RATE.get(SHARE_PREFIX + id + ":" + st);
+      if (!v) continue;
+      const r = JSON.parse(v);
+      records.push({
+        stamp: String(st),
+        checkedAt: r.checkedAtLabel || r.checkedAt || "",
+        tone: r.tone || "thin",
+        sentence: r.sentence || "",
+        cancel: r.stats && r.stats.cancel !== undefined ? r.stats.cancel : null,
+        response: r.stats && r.stats.response !== undefined ? r.stats.response : null,
+        calls: r.receipt ? r.receipt.calls : null,
+        totalText: r.receipt ? r.receipt.totalText : null,
+      });
+    }
+    return json({ ok: true, records, configured: true });
+  } catch (e) {
+    return json({ ok: false, error: "The history could not be read." }, 502);
+  }
 }
 
 async function handleStats(env) {
@@ -559,8 +631,9 @@ async function handleStats(env) {
 async function handleShare(url, env) {
   const id = String(url.pathname.split("/").pop() || "").replace(/[^0-9]/g, "");
   if (!id) return json({ ok: false, error: "No shop id." }, 400);
-  const p = await shareGet(env, id);
-  if (!p) return json({ ok: false, error: "No shared check for that shop id." }, 404);
+  const stamp = String(url.searchParams.get("c") || "").replace(/[^0-9]/g, "");
+  const p = await shareGet(env, id, stamp);
+  if (!p) return json({ ok: false, error: "No stored check for that link.", missing: true }, 404);
   return json({ ok: true, payload: p });
 }
 
@@ -573,7 +646,8 @@ function esc(t) {
 async function sharePage(id, url, env) {
   const res = await env.ASSETS.fetch(new Request(new URL("/index.html", url).toString(), { method: "GET" }));
   let html = await res.text();
-  const p = await shareGet(env, id);
+  const stamp = String(url.searchParams.get("c") || "").replace(/[^0-9]/g, "");
+  const p = await shareGet(env, id, stamp);
   if (p && p.sentence) {
     const title = esc(p.shop.name + ": " + p.sentence);
     const desc = esc(p.sentence + " Checked " + (p.checkedAtLabel || "") + ". About Rp43 a check, receipt on the page.");
@@ -581,10 +655,14 @@ async function sharePage(id, url, env) {
     html = html.replace(/<meta name="description"[^>]*>/, '<meta name="description" content="' + desc + '">');
     html = html.replace(/<meta property="og:title"[^>]*>/, '<meta property="og:title" content="' + title + '">');
     html = html.replace(/<meta property="og:description"[^>]*>/, '<meta property="og:description" content="' + desc + '">');
-    html = html.replace("</head>", '<link rel="canonical" href="https://stillselling.pages.dev/s/' + id + '">\n</head>');
+    const canonical = "https://stillselling.pages.dev/s/" + id + (p.shareStamp ? "?c=" + p.shareStamp : "");
+    html = html.replace("</head>", '<link rel="canonical" href="' + canonical + '">\n<meta property="og:url" content="' + canonical + '">\n</head>');
   }
   return new Response(html, {
-    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "public, max-age=300" },
+    headers: Object.assign({
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "public, max-age=300",
+    }, SEC_HEADERS),
   });
 }
 
@@ -605,8 +683,9 @@ async function handleMaps(request, env) {
   const key = "https://cache.stillselling.internal/maps?name=" + encodeURIComponent(name);
   const cached = await cacheGet(key);
   if (cached) {
-    await mergeShareMaps(env, shopId, cached.maps, null, 0);
-    return json({ ok: true, cached: true, maps: cached.maps });
+    const fromCache = Object.assign({}, cached.maps, { fromCache: true });
+    await mergeShareMaps(env, shopId, fromCache, null, 0);
+    return json({ ok: true, cached: true, maps: fromCache });
   }
 
   const rl = await rateLimit(env, request, "maps");
