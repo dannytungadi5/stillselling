@@ -80,6 +80,7 @@ button{font-family:inherit}
 .kvRow:last-child{border-bottom:0}
 .kvRow dt{color:var(--muted);flex:0 0 auto}
 .kvRow dd{margin:0;text-align:right;color:var(--ink);font-weight:600;max-width:62%}
+.kvRow dd.nodata,.statValue.nodata{font-style:italic;font-weight:500;letter-spacing:0}
 .kvRow dd.nodata{color:#a2967e;font-weight:500;font-style:italic}
 .caveat{margin:10px 0 0;font-size:11px;line-height:1.5;color:#8a7c62}
 .empty{margin:0;font-size:12.5px;line-height:1.5;color:#8a7c62;font-style:italic}
@@ -99,7 +100,7 @@ button{font-family:inherit}
 .shareSentence{margin:0 0 10px;font-family:Georgia,"Iowan Old Style","Times New Roman",serif;font-size:16.5px;line-height:1.36}
 .shareStats{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:11.5px;color:var(--muted)}
 .shareStats b{color:var(--ink);font-weight:700}
-.shareFoot{margin:10px 0 0;font-size:10.5px;line-height:1.45;color:#9a8f78}
+.shareFoot{margin:10px 0 0;font-size:10.5px;line-height:1.45;color:#7d7159}
 .copy{margin-top:11px;min-height:42px;border:1px solid #cfc2a6;background:#fffdf7;border-radius:11px;padding:0 16px;font-size:13px;font-weight:700;color:var(--ink);cursor:pointer}
 .copy:hover{background:#fff}
 .limits{background:#fdf6e6;border:1px solid #e6d3a8;border-radius:16px;padding:15px 16px}

@@ -110,6 +110,7 @@ body{background:var(--paper);background-image:radial-gradient(circle at 18% -10%
 .receiptTotal{border-top:1px solid #332c52}
 .share{background:#171233}
 .shareCard{background:#1f1a38;border-color:#3a3260}
+.shareFoot{color:#a99c84}
 .copy{background:var(--alive);color:#101014;border-color:var(--alive);border-radius:14px}
 .shareSentence{font-size:17px;font-weight:700}
 .limits{background:#221a1a;border-color:#4a2f2a;border-radius:20px}
@@ -178,6 +179,7 @@ body{background:var(--paper);background-image:linear-gradient(rgba(126,242,160,.
 .receipt .eyebrow.tight{color:#6d7a72}
 .share{background:#0f1312}
 .shareCard{background:#0b0f0e;border-color:#26302b;border-radius:4px}
+.shareFoot{color:#a99c84}
 .copy{background:#0e1211;color:var(--alive);border-color:#2b3a33;border-radius:4px}
 .shareSentence{font-family:inherit;font-size:14px;line-height:1.6}
 .limits{background:#12100c;border-color:#3a2f1e;border-radius:6px}

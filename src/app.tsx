@@ -33,10 +33,17 @@ type Payload = {
     maps: any;
     ig: any;
   };
-  receipt: { rows: string[]; calls: number; total: number; totalText: string; rupiah: string; rate: number; notes: string[]; cached?: boolean; cachedLabel?: string };
+  receipt: { rows: string[]; calls: number; total: number; totalText: string; rupiah: string; rate: number; notes: string[]; cached?: boolean; cachedLabel?: string; partial?: boolean; sources?: Array<{ source: string; provider: string; endpoint: string; runId: string | null; amount: number | null; amountText: string; state: string }> };
   checkedAt: string;
   checkedAtLabel?: string;
   cached?: boolean;
+  example?: boolean;
+  mapsToken?: string;
+  mapsTokenExp?: number;
+  shareStamp?: string;
+  checkId?: string;
+  stored?: boolean;
+  shareReady?: boolean;
 };
 
 function readPayload(raw: string): Payload | null {
@@ -47,6 +54,47 @@ function readPayload(raw: string): Payload | null {
   } catch (e) {
     return null;
   }
+}
+
+/* A receipt can exist without a shop: a call that failed still cost money. */
+function readReceiptPayload(raw: string): any | null {
+  if (!raw) return null;
+  try {
+    const d = JSON.parse(raw);
+    return d && d.receipt ? d : null;
+  } catch (e) {
+    return null;
+  }
+}
+
+/* A stored record read back later: any Maps row still pending becomes unknown,
+   the phase-1 note is dropped, and a pending Maps card says it was not read.
+   The worker does this too; the page does it so a payload it was handed
+   directly reads the same way. */
+function settleStoredRecord(pl: any): any {
+  if (!pl) return pl;
+  if (pl.receipt) {
+    const list = Array.isArray(pl.receipt.sources) ? pl.receipt.sources.slice() : [];
+    let touched = false;
+    pl.receipt.sources = list.map((x: any) => {
+      if (x && x.source === "Google Maps" && x.state === "pending") {
+        touched = true;
+        return Object.assign({}, x, { state: "unknown", amount: null, amountText: "unknown" });
+      }
+      return x;
+    });
+    if (touched) pl.receipt.partial = pl.receipt.sources.some((x: any) => x && (x.state === "unknown" || x.state === "pending"));
+    if (Array.isArray(pl.receipt.notes)) {
+      pl.receipt.notes = pl.receipt.notes.filter((n: any) => !/about to be read/.test(String(n)));
+    }
+  }
+  if (pl.evidence && pl.evidence.maps && pl.evidence.maps.state === "pending") {
+    pl.evidence.maps = {
+      state: "unread",
+      note: "This record was stored before Google Maps answered, so its card carries no Maps evidence and the Maps call may have been charged.",
+    };
+  }
+  return pl;
 }
 
 function stamp(d: any): string {
@@ -186,30 +234,50 @@ const Hero = defineComponent({
 const CostRail = defineComponent({
   name: "CostRail",
   description: "What a check costs: an estimate before the check, the actual Monid total once the receipt exists.",
-  props: z.object({ ig: reactive(z.string()), result: reactive(z.string()) }),
+  props: z.object({ ig: reactive(z.string()), result: reactive(z.string()), s3: reactive(z.string()) }),
   component: ({ props }) => {
     const ig = useStateField<string>("ig", props.ig || "");
     const result = useStateField<string>("result", props.result || "");
+    const s3 = useStateField<string>("s3", props.s3 || "no");
+    const final = s3.value === "yes";
     const withIg = String(ig.value || "").trim().length > 0;
     let done: any = null;
+    let example = false;
     try {
       const p = JSON.parse(String(result.value || ""));
       if (p && p.receipt && typeof p.receipt.total === "number" && (p.receipt.calls > 0 || p.receipt.cached)) done = p.receipt;
+      example = !!(p && p.example);
     } catch (e) {
       done = null;
     }
     if (done) {
       const n = Number(done.calls) || 0;
-      const label = done.cached ? "This check cost" : "This check cost";
+      const sources: any[] = Array.isArray(done.sources) ? done.sources : [];
+      const unknownNames = sources.filter((x) => x && (x.state === "unknown" || x.state === "pending")).map((x) => String(x.source));
+      const mapsSource = sources.filter((x) => x && x.source === "Google Maps")[0];
+      const mapsAsked = !!mapsSource && mapsSource.state !== "not-run";
+      const partial = !!done.partial;
+      const settled = final && !partial;
+      const label = settled ? "This check cost" : "Cost so far";
+      const big = !settled && n > 0 && !done.cached && Number(done.total) === 0 ? "unknown" : done.rupiah;
+      let note = "";
+      if (done.cached) {
+        note = "Served from the record of an earlier check (" + String(done.cachedLabel || "") + "), so no new Monid call was made." +
+          (example ? " This shop is one of the stored examples, kept so opening it costs nothing." : "");
+      } else if (settled) {
+        note = String(n) + " Monid call" + (n === 1 ? "" : "s") + " · " + String(done.totalText) + ", from the receipt below.";
+      } else if (!final && mapsAsked) {
+        note = "Google Maps is still running, so this is what the check has spent so far. The receipt replaces it when Maps answers.";
+      } else if (!final && !mapsAsked) {
+        note = "This check stopped before Google Maps was asked, so nothing was spent there. The receipt below is what it did cost.";
+      } else {
+        note = "This total is partial: " + (unknownNames.length ? unknownNames.join(", ") + " may still add to it" : "a source may still add to it") + ". The receipt below says which.";
+      }
       return (
         <aside className="costRail" aria-label="What this check cost">
           <p className="costRailLabel">{label}</p>
-          <p className="costRailBig">{done.rupiah}</p>
-          <p className="costRailNote">
-            {done.cached
-              ? "Served from the record of an earlier check (" + String(done.cachedLabel || "") + "), so no new Monid call was made."
-              : String(n) + " Monid call" + (n === 1 ? "" : "s") + " · " + String(done.totalText) + ", from the receipt below."}
-          </p>
+          <p className="costRailBig">{big}</p>
+          <p className="costRailNote">{note}</p>
         </aside>
       );
     }
@@ -290,15 +358,18 @@ const ShopInput = defineComponent({
     ig: reactive(z.string()),
     pendingIg: reactive(z.string()),
     err: reactive(z.string()),
+    s3: reactive(z.string()),
   }),
   component: ({ props }) => {
     const state = useStateField<string>("state", props.state || "idle");
+    const s3 = useStateField<string>("s3", props.s3 || "no");
     const err = useStateField<string>("err", props.err || "");
     const request = useStateField<string>("request", props.request || "");
     const ig = useStateField<string>("ig", props.ig || "");
     const pendingIg = useStateField<string>("pendingIg", props.pendingIg || "");
     const [value, setValue] = React.useState("");
-    const busy = state.value === "loading";
+    const busy = state.value === "loading" || (state.value === "done" && s3.value !== "yes");
+    const openReceipt = busy;
 
     React.useEffect(() => {
       if (!err.value) return;
@@ -311,6 +382,7 @@ const ShopInput = defineComponent({
 
     React.useEffect(() => {
       const onAnother = () => {
+        if (state.value === "loading" || (state.value === "done" && s3.value !== "yes")) return;
         setValue("");
         request.setValue("");
         state.setValue("idle");
@@ -329,9 +401,20 @@ const ShopInput = defineComponent({
     const submit = (e?: React.FormEvent) => {
       if (e) e.preventDefault();
       if (busy) return;
+      if (!String(value || "").trim()) {
+        err.setValue("Paste a Shopee shop link, a username, or a shop id first. The field is empty.");
+        window.setTimeout(() => {
+          const el = document.getElementById("shopInput") as HTMLInputElement | null;
+          if (el) { el.focus(); el.scrollIntoView({ block: "center", behavior: "smooth" }); }
+        }, 60);
+        return;
+      }
+      err.setValue("");
       pendingIg.setValue(ig.value || "");
       request.setValue(value);
     };
+    const clearErr = () => { if (err.value) err.setValue(""); };
+    const igErr = /instagram/i.test(String(err.value || ""));
 
     return (
       <section className="card form">
@@ -348,12 +431,16 @@ const ShopInput = defineComponent({
               spellCheck={false}
               placeholder={props.placeholder}
               value={value}
-              onChange={(ev) => setValue(ev.target.value)}
+              onChange={(ev) => { setValue(ev.target.value); clearErr(); }}
+              aria-invalid={!!err.value && !igErr}
               onKeyDown={(ev) => { if (ev.key === "Enter") { ev.preventDefault(); submit(); } }}
               disabled={busy}
             />
             <button className="go" type="submit" disabled={busy}>{busy ? props.busyLabel : props.button}</button>
           </div>
+          {err.value && !igErr ? (
+            <p className="err" id="ssErr" role="alert" tabIndex={-1}>{err.value}</p>
+          ) : null}
           <div className="igRow">
             <label className="fieldLabel igLabel" htmlFor="igInput">{props.igLabel}</label>
             <input
@@ -365,12 +452,13 @@ const ShopInput = defineComponent({
               spellCheck={false}
               placeholder={props.igPlaceholder}
               value={ig.value}
-              onChange={(ev) => ig.setValue(ev.target.value)}
+              onChange={(ev) => { ig.setValue(ev.target.value); clearErr(); }}
+              aria-invalid={!!err.value && igErr}
               disabled={busy}
             />
           </div>
         </form>
-        {err.value ? (
+        {err.value && igErr ? (
           <p className="err" id="ssErr" role="alert" tabIndex={-1}>{err.value}</p>
         ) : null}
         {!busy ? <p className="hint">{props.hint}</p> : null}
@@ -397,11 +485,28 @@ const Chips = defineComponent({
 const Chip = defineComponent({
   name: "Chip",
   description: "One example: a label, a one-line note, and the action that runs it.",
-  props: z.object({ label: z.string(), note: z.string().optional(), act: action().optional() }),
+  props: z.object({
+    label: z.string(),
+    note: z.string().optional(),
+    act: action().optional(),
+    state: reactive(z.string()),
+    s3: reactive(z.string()),
+  }),
   component: ({ props }) => {
     const triggerAction = useTriggerAction();
+    const state = useStateField<string>("state", props.state || "idle");
+    const s3 = useStateField<string>("s3", props.s3 || "no");
+    /* A chip during a running check would change the request and throw away the
+       paid result, so the row is closed until the receipt has landed. */
+    const busy = state.value === "loading" || (state.value === "done" && s3.value !== "yes");
     return (
-      <button type="button" className="chip" onClick={() => triggerAction(props.label, undefined, props.act)}>
+      <button
+        type="button"
+        className="chip"
+        disabled={busy}
+        title={busy ? "Wait for this check to finish before starting another." : ""}
+        onClick={() => { if (!busy) triggerAction(props.label, undefined, props.act); }}
+      >
         <span className="chipLabel">{props.label}</span>
         {props.note ? <small>{props.note}</small> : null}
       </button>
@@ -422,6 +527,7 @@ const Runner = defineComponent({
     s1: reactive(z.string()),
     s2: reactive(z.string()),
     s3: reactive(z.string()),
+    rc: reactive(z.string()),
   }),
   component: ({ props }) => {
     const request = useStateField<string>("request", props.request || "");
@@ -433,6 +539,7 @@ const Runner = defineComponent({
     const s1 = useStateField<string>("s1", props.s1 || "no");
     const s2 = useStateField<string>("s2", props.s2 || "no");
     const s3 = useStateField<string>("s3", props.s3 || "no");
+    const rc = useStateField<string>("rc", props.rc || "no");
     const last = React.useRef("");
 
     React.useEffect(() => {
@@ -443,6 +550,7 @@ const Runner = defineComponent({
           s1.setValue("no");
           s2.setValue("no");
           s3.setValue("no");
+          rc.setValue("no");
           steps.setValue([]);
         }
         return;
@@ -453,6 +561,7 @@ const Runner = defineComponent({
       (async () => {
         err.setValue("");
         result.setValue("");
+        rc.setValue("no");
         steps.setValue(["Reading the shop record (about 8 seconds)…"]);
         state.setValue("loading");
         window.setTimeout(() => {
@@ -477,26 +586,86 @@ const Runner = defineComponent({
         }
         if (!alive) return;
         if (!core || !core.ok) {
-          err.setValue((core && core.error) || "The check did not work. Try again.");
+          const msg = (core && core.error) || "The check did not work.";
+          err.setValue(msg + (/timed out|did not answer|did not finish|may still/i.test(msg) ? " That call may still have been charged. Press Check the seller to try again." : ""));
+          /* A call that ran and then failed still cost money: the receipt it
+             came back with is shown, without a verdict or a share card. */
+          if (core && core.receipt) {
+            result.setValue(JSON.stringify(core));
+            rc.setValue("yes");
+          }
           state.setValue("error");
           return;
         }
         const done: string[] = [];
-        done.push(core.cached ? "Shop record read from the cache" : "Shop record read");
+        done.push(core.cached ? "Shop record read from the record of an earlier check" : "Shop record read");
         if (core.evidence && core.evidence.ig && core.evidence.ig.state === "match") done.push("Instagram profile read");
-        done.push("Checking Google Maps (about 5 seconds)…");
+        /* A record served from an earlier check already carries the Maps card it
+           ended with, so nothing is called again and nothing is charged. */
+        const willCallMaps = !core.cached && !!core.mapsToken;
+        if (willCallMaps) done.push("Checking Google Maps (about 5 seconds)…");
+        /* Maps that did not answer, or whose reply never parsed, may still have
+           been charged. One helper keeps the receipt saying so in every branch. */
+        const setMapsSource = (merged: any, state: string) => {
+          if (!merged || !merged.receipt) return;
+          const list = Array.isArray(merged.receipt.sources) ? merged.receipt.sources.slice() : [];
+          const at = list.findIndex((x: any) => x && x.source === "Google Maps");
+          const next = { source: "Google Maps", provider: "dataforseo", endpoint: "/serp/google-maps", runId: null, amount: null, amountText: "unknown", state };
+          if (at >= 0) list[at] = Object.assign({}, list[at], { state, amount: null, amountText: "unknown" });
+          else list.push(next);
+          merged.receipt.sources = list;
+          /* Partial is a fact about the sources, never a flag left switched on. */
+          merged.receipt.partial = list.some((x: any) => x && (x.state === "unknown" || x.state === "pending"));
+        };
+        const markMapsUnknown = (merged: any) => {
+          if (!merged || !merged.receipt) return;
+          setMapsSource(merged, "unknown");
+          merged.receipt.partial = true;
+          const note = "Google Maps did not answer, and Monid may still have charged for that call, so this total is partial.";
+          const notes = Array.isArray(merged.receipt.notes) ? merged.receipt.notes : [];
+          if (notes.indexOf(note) === -1) merged.receipt.notes = notes.concat([note]);
+        };
+        /* The phase-1 note belongs to the moment before Maps answered. Once the
+           answer is in, it is replaced rather than stacked under a final total. */
+        const dropPhaseOneNote = (merged: any) => {
+          if (merged && merged.receipt && Array.isArray(merged.receipt.notes)) {
+            merged.receipt.notes = merged.receipt.notes.filter((n: any) => !/about to be read/.test(String(n)));
+          }
+        };
+        /* The page knows it just sent the Maps request, so the receipt says so
+           before any reply arrives: never "not run" while a call is in flight. */
+        const firstView = JSON.parse(JSON.stringify(core));
+        if (willCallMaps) {
+          setMapsSource(firstView, "pending");
+          firstView.evidence = firstView.evidence || {};
+          if (!firstView.evidence.maps || !firstView.evidence.maps.state) {
+            firstView.evidence.maps = { state: "pending", note: "Google Maps is still being read for this check." };
+          }
+        }
         /* The Maps request goes out the moment the shop record lands, before the
            page re-renders, so the render and the call overlap instead of queueing. */
-        const mapsCall = fetch("/api/maps", {
-          method: "POST",
-          headers: { "content-type": "application/json" },
-          body: JSON.stringify({ name: core.shop.name, username: core.shop.username, shopId: core.shop.id }),
-        }).then((r) => r.json()).catch(() => null);
+        const mapsCall = willCallMaps
+          ? fetch("/api/maps", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ checkId: core.checkId, stamp: core.shareStamp, exp: core.mapsTokenExp, token: core.mapsToken }),
+            }).then((r) => r.json()).catch(() => null)
+          : Promise.resolve(null);
         steps.setValue(done);
-        result.setValue(JSON.stringify(core));
+        result.setValue(JSON.stringify(firstView));
         state.setValue("done");
         s1.setValue("yes");
         window.setTimeout(() => { if (alive) s2.setValue("yes"); }, 240);
+        if (window.innerWidth < 600) {
+          window.setTimeout(() => {
+            const el = document.getElementById("verdict");
+            if (el) el.scrollIntoView({ block: "start", behavior: "smooth" });
+          }, 200);
+        }
+        if (!willCallMaps) {
+          window.setTimeout(() => { if (alive) { s3.setValue("yes"); rc.setValue("yes"); } }, 220);
+          return;
+        }
 
         try {
           const md = await mapsCall;
@@ -504,6 +673,24 @@ const Runner = defineComponent({
           const merged = JSON.parse(JSON.stringify(core));
           if (md && md.ok && md.maps) {
             merged.evidence.maps = md.maps;
+            if (md.maps.state === "error" || md.partial) {
+              merged.receipt.partial = true;
+              merged.receipt.notes = (merged.receipt.notes || []).concat(["Google Maps did not answer, and Monid may still have charged for that call, so this total is partial."]);
+            }
+            /* The source line has to move with the row: a charged Maps call
+               cannot still read "not run, nothing charged". */
+            if (md.source) {
+              const list = Array.isArray(merged.receipt.sources) ? merged.receipt.sources.slice() : [];
+              const at = list.findIndex((x: any) => x && x.source === md.source.source);
+              if (at >= 0) list[at] = md.source; else list.push(md.source);
+              merged.receipt.sources = list;
+              merged.receipt.partial = list.some((x: any) => x && (x.state === "unknown" || x.state === "pending"));
+            } else {
+              /* No source row came back, so what Maps cost cannot be confirmed:
+                 unknown, not "starting now" and not "not run". */
+              setMapsSource(merged, "unknown");
+            }
+            dropPhaseOneNote(merged);
             if (md.row && !md.cached) {
               merged.receipt.rows.push(md.row);
               merged.receipt.calls += 1;
@@ -512,18 +699,31 @@ const Runner = defineComponent({
               const rp = merged.receipt.total * (merged.receipt.rate || 16700);
               merged.receipt.rupiah = rp < 1 ? "under Rp1" : "Rp" + Math.round(rp).toLocaleString("en-US");
             }
+          } else if (md && md.ok === false) {
+            merged.evidence.maps = { state: "unread", note: String(md.error || "Google Maps was not called for this check.") };
+            /* The Maps call may have started before it was refused, so its
+               source line says unknown and the total says partial. */
+            if (md.partial) markMapsUnknown(merged);
+            else setMapsSource(merged, "not-run");
+            dropPhaseOneNote(merged);
           } else {
-            merged.evidence.maps = { state: "error", note: "Google Maps did not answer for this check. It was not charged." };
+            /* No Maps answer at all: the reply was cut off, so the call may
+               have been charged even though nothing came back. */
+            merged.evidence.maps = { state: "error", note: "Google Maps did not answer for this check. Monid may still charge for that call, so this receipt may understate the cost." };
+            markMapsUnknown(merged);
           }
           result.setValue(JSON.stringify(merged));
           steps.setValue(done.map((x) => x.replace("Checking Google Maps (about 5 seconds)…", md && md.cached ? "Google Maps read from the cache" : "Google Maps read")));
-          window.setTimeout(() => { if (alive) s3.setValue("yes"); }, 220);
+          window.setTimeout(() => { if (alive) { s3.setValue("yes"); rc.setValue("yes"); } }, 220);
         } catch (e) {
           if (!alive) return;
           const merged = JSON.parse(JSON.stringify(core));
-          merged.evidence.maps = { state: "error", note: "Google Maps did not answer for this check. It was not charged." };
+          merged.evidence.maps = { state: "error", note: "Google Maps did not answer for this check. Monid may still charge for that call, so this receipt may understate the cost." };
+          markMapsUnknown(merged);
+          dropPhaseOneNote(merged);
           result.setValue(JSON.stringify(merged));
           s3.setValue("yes");
+          rc.setValue("yes");
         }
       })();
       return () => { alive = false; };
@@ -559,6 +759,7 @@ const Runner = defineComponent({
 /* ------------------------------------------------------------------ */
 
 const CHANGE_SIGNAL: Record<string, string> = {
+  reply_low: "A reply rate back above 50% is what would move this. Nothing else in the record clears it.",
   reply_missing: "The reply rate coming back into the record is what would move this. A reply rate near zero would keep the risk, a healthy one would clear it.",
   cancel_high: "A cancellation rate that falls back under 5% is what would move this. Nothing else in the record clears it.",
   cancel_missing: "The cancellation rate coming back into the record is what would move this. Until it does, a shop that looks active cannot be told apart from one that keeps cancelling.",
@@ -572,13 +773,14 @@ function changeText(d: any): string {
   if (clauses.some((c) => c.indexOf("cancels") >= 0)) out.push(CHANGE_SIGNAL.cancel_high);
   if (clauses.some((c) => c.indexOf("no cancellation rate") >= 0)) out.push(CHANGE_SIGNAL.cancel_missing);
   if (clauses.some((c) => c.indexOf("no reply rate") >= 0)) out.push(CHANGE_SIGNAL.reply_missing);
+  if (clauses.some((c) => c.indexOf("answers only") >= 0 || c.indexOf("barely answers") >= 0)) out.push(CHANGE_SIGNAL.reply_low);
   if (!out.length && d && d.tone === "dormant") out.push(CHANGE_SIGNAL.stale);
   if (out.length) return out.join(" ");
   return CHANGE[d.tone] || CHANGE.thin;
 }
 
 const CHANGE: Record<string, string> = {
-  alive: "A year of silence, a reply rate that falls to near zero, or cancellations climbing would move this off looks alive. A new review would not.",
+  alive: "A year of silence, a reply rate under 50%, or cancellations climbing would move this off looks alive. A new review would not.",
   dormant: "Only fresh activity moves this: a recent last-active date, a reply rate that comes back, or cancellations that stop. Another review would not.",
   thin: "The record is missing the fields that decide it. If the reply rate or the last-active date comes back, this can move off not enough data.",
   young: "Time. A shop this new has not had the chance to go quiet yet, so the same four fields a year from now are what would decide it.",
@@ -705,9 +907,11 @@ const Missing = defineComponent({
 const Verdict = defineComponent({
   name: "Verdict",
   description: "The one sentence about the seller, built from the returned fields.",
-  props: z.object({ data: z.string() }),
+  props: z.object({ data: z.string(), s3: reactive(z.string()) }),
   component: ({ props }) => {
     const d = readPayload(props.data);
+    const s3 = useStateField<string>("s3", props.s3 || "no");
+    const finished = s3.value === "yes";
     const [copied, setCopied] = React.useState(false);
     const [fallback, setFallback] = React.useState("");
     if (!d) return null;
@@ -744,7 +948,7 @@ const Verdict = defineComponent({
         <div className="actions">
           {d.shop.url ? <a className="act actGo" href={d.shop.url} target="_blank" rel="noopener noreferrer">Open the shop</a> : null}
           <button type="button" className="act" onClick={() => window.dispatchEvent(new CustomEvent("ss:another"))}>Check another</button>
-          <button type="button" className="act" onClick={copy} aria-live="polite">{copied ? "Copied" : "Copy the sentence"}</button>
+          <button type="button" className="act" onClick={copy} aria-live="polite" disabled={!finished} title={finished ? "" : "The receipt and the share card are not final until Maps answers."}>{copied ? "Copied" : finished ? "Copy the sentence" : "Copy when the check finishes"}</button>
           <button type="button" className="act" onClick={openLang}>How this is built</button>
         </div>
         {fallback ? <CopyFallback text={fallback} onDone={() => setFallback("")} /> : null}
@@ -856,7 +1060,10 @@ function MapsBlock({ data }: { data: string }) {
   const d = readPayload(data);
   if (!d) return null;
   const m = d.evidence.maps || {};
-  if (m.state === "pending") {
+  /* A check that carries a Maps token and no card yet is still being read. It
+     must not read "no match": that is a result, and there is no result yet. */
+  const inFlight = !m.state && !!d.mapsToken;
+  if (m.state === "pending" || inFlight) {
     return (
       <section className="card sourceCard quiet">
         <div className="sourceHead">
@@ -979,36 +1186,70 @@ const Receipt = defineComponent({
   description: "What this check cost on Monid, line by line, with the total in dollars and rupiah.",
   props: z.object({ data: z.string() }),
   component: ({ props }) => {
-    const d = readPayload(props.data);
+    const d = readReceiptPayload(props.data);
     if (!d) return null;
+    const partialNames = (Array.isArray(d.receipt.sources) ? d.receipt.sources : [])
+      .filter((s: any) => s && (s.state === "unknown" || s.state === "pending"))
+      .map((s: any) => s.source);
+    const srcList: any[] = Array.isArray(d.receipt.sources) ? d.receipt.sources : [];
+    const srcState = (s: any) =>
+      s.state === "charged" ? s.amountText + " charged"
+      : s.state === "pending" ? "starting now, may be charged"
+      : s.state === "unknown" ? "amount unknown, may have been charged"
+      : "not run, nothing charged";
     return (
       <section className="card receipt">
         <div className="receiptHead">
           <h2 className="eyebrow tight ic"><Jejak name="receipt" size={16} /> Monid receipt</h2>
           <span className="calls">{d.receipt.cached ? "cached" : d.receipt.calls + (d.receipt.calls === 1 ? " call" : " calls")}</span>
         </div>
-        <div className="estimateRow">
-          <span>Estimate before you press check</span>
-          <span className="mono">about Rp43 · 2 calls, about Rp50 with an Instagram handle</span>
-        </div>
+        {d.receipt.cached ? null : (
+          <div className="estimateRow">
+            <span>Estimate before you press check</span>
+            <span className="mono">about Rp43 · 2 calls, about Rp50 with an Instagram handle</span>
+          </div>
+        )}
         {d.receipt.cached ? (
           <p className="cacheLine">
-            No Monid call this time. This result is served from the cache taken at {d.receipt.cachedLabel || stamp(d)}.
-            A fresh check costs about Rp43.
+            No Monid call this time. This result is the record kept from the check taken at {d.receipt.cachedLabel || stamp(d)}.
+            {d.example ? " It is one of the three stored examples, kept so a judge who clicks it spends nothing." : ""}
+            {" "}A fresh check costs about Rp43.
           </p>
+        ) : srcList.length ? (
+          <ul className="receiptRows">
+            {srcList.map((s, i) => (
+              <li key={i}>
+                <span className="mono">
+                  {s.source} · {s.provider}{s.endpoint ? " " + s.endpoint : ""} · {srcState(s)}
+                  {s.runId ? " · run " + String(s.runId) : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
         ) : (
           <ul className="receiptRows">
-            {d.receipt.rows.map((r, i) => <li key={i}><span className="mono">{r}</span></li>)}
+            {(d.receipt.rows || []).map((r, i) => <li key={i}><span className="mono">{r}</span></li>)}
           </ul>
         )}
-        {d.receipt.cached ? null : (
+        {d.receipt.cached ? (
           <div className="receiptTotal">
-            <span>Actual total for this check</span>
+            <span>This check cost</span>
+            <span className="mono strong">$0.000000 ≈ Rp0 · 0 calls</span>
+          </div>
+        ) : (
+          <div className="receiptTotal">
+            <span>
+              {d.receipt.partial
+                ? "Total so far (partial" + (partialNames.length ? ": " + partialNames.join(", ") + " may add more" : ", see the note") + ")"
+                : "Actual total for this check"}
+            </span>
             <span className="mono strong">{d.receipt.totalText} ≈ {d.receipt.rupiah}</span>
           </div>
         )}
         <p className="receiptNote">
-          The estimate is what a check usually costs; the actual total above is what Monid charged for this one, taken from its own run receipts. Rupiah at an approximate Rp{d.receipt.rate.toLocaleString("en-US")} per dollar.
+          {d.receipt.cached
+            ? "Nothing was charged for this one: it is a stored record, read again. Rupiah at an approximate Rp" + d.receipt.rate.toLocaleString("en-US") + " per dollar."
+            : "The estimate is what a check usually costs; the total above is what Monid charged for this one, taken from its own run receipts. Rupiah at an approximate Rp" + d.receipt.rate.toLocaleString("en-US") + " per dollar."}
           {d.receipt.notes && d.receipt.notes.length ? " " + d.receipt.notes.join(" ") : ""}
         </p>
       </section>
@@ -1023,14 +1264,21 @@ const ShareCard = defineComponent({
   component: ({ props }) => {
     const d = readPayload(props.data);
     const [copied, setCopied] = React.useState(false);
+    const [copiedText, setCopiedText] = React.useState(false);
+    const [fallbackText, setFallbackText] = React.useState("");
     if (!d) return null;
-    const shareUrl = "https://stillselling.pages.dev/s/" + encodeURIComponent(String(d.shop.id)) + (d.shareStamp ? "?c=" + encodeURIComponent(String(d.shareStamp)) : "");
+    /* The server says whether this record can be shared: a record it just
+       wrote and failed to store says no, a stored record says yes even when it
+       was written before check ids existed. */
+    /* A page showing a record it just read back from KV is showing a stored
+       record, so its link is real even when the record predates check ids. */
+    const sharedView = (window as any).__ssMode === "share";
+    const ready = sharedView ? true : typeof d.shareReady === "boolean" ? d.shareReady : d.stored !== false && !!d.shareStamp && !!d.checkId;
+    const shareUrl = ready ? "https://stillselling.pages.dev/s/" + encodeURIComponent(String(d.shop.id)) + "?c=" + encodeURIComponent(String(d.shareStamp)) : "";
     const shareText = d.sentence + " " + shareUrl;
     const text =
       d.shop.name + " · checked " + stamp(d) + ": " + d.sentence +
       " Looks alive is not proof. " + shareUrl;
-    const [copiedText, setCopiedText] = React.useState(false);
-    const [fallbackText, setFallbackText] = React.useState("");
     const copy = async () => {
       try {
         await navigator.clipboard.writeText(text);
@@ -1052,6 +1300,9 @@ const ShareCard = defineComponent({
     return (
       <section className="card share">
         <h2 className="eyebrow tight">Send this to whoever is about to pay</h2>
+        {ready ? null : (
+          <p className="noticeHead">The link is not ready: this check&rsquo;s record was not stored, so there is nothing to send yet. The receipt above is still what the check cost.</p>
+        )}
         <div className="shareCard">
           <p className="shareName">{d.shop.name}</p>
           <p className="shareSentence">{d.sentence}</p>
@@ -1063,9 +1314,9 @@ const ShareCard = defineComponent({
           <p className="shareFoot">Checked {stamp(d)} · looks alive is not proof · stillselling.pages.dev</p>
         </div>
         <div className="actions">
-          <button type="button" className="copy" onClick={copy}><Jejak name="copy" size={16} /> {copied ? "Copied" : "Copy this card"}</button>
-          <button type="button" className="act" onClick={copyMessage}>{copiedText ? "Copied" : "Copy the sentence and link"}</button>
-          <a className="act" href={shareUrl} target="_blank" rel="noopener noreferrer">Open the link to this check</a>
+          <button type="button" className="copy" onClick={copy} disabled={!ready}><Jejak name="copy" size={16} /> {copied ? "Copied" : ready ? "Copy this card" : "Copy unavailable until the link is ready"}</button>
+          <button type="button" className="act" onClick={copyMessage} disabled={!ready}>{copiedText ? "Copied" : "Copy the sentence and link"}</button>
+          {ready ? <a className="act" href={shareUrl} target="_blank" rel="noopener noreferrer">Open the link to this check</a> : null}
         </div>
         {fallbackText ? <CopyFallback text={fallbackText} onDone={() => setFallbackText("")} /> : null}
       </section>
@@ -1103,11 +1354,20 @@ const ProofBar = defineComponent({
     const [d, setD] = React.useState<any>(null);
     React.useEffect(() => {
       let alive = true;
-      fetch("/api/stats")
-        .then((r) => r.json())
-        .then((j) => { if (alive && j && j.ok) setD(j); })
-        .catch(() => {});
-      return () => { alive = false; };
+      const read = () => {
+        fetch("/api/stats?fresh=1&t=" + Date.now())
+          .then((r) => r.json())
+          .then((j) => { if (alive && j && j.ok) setD(j); })
+          .catch(() => {});
+      };
+      read();
+      const onChecked = () => {
+        read();
+        window.setTimeout(read, 3000);
+        window.setTimeout(read, 20000);
+      };
+      window.addEventListener("ss:checked", onChecked);
+      return () => { alive = false; window.removeEventListener("ss:checked", onChecked); };
     }, []);
     if (!d || d.runs === null || d.runs === undefined) return null;
     const usd = Number(d.cost || 0);
@@ -1119,12 +1379,25 @@ const ProofBar = defineComponent({
           {rp >= 1 ? <> (about Rp{rp.toLocaleString("en-US")})</> : null} on this key, read from Monid's own usage
           endpoint. Every Monid call behind a check is on its receipt.
         </p>
-        {BUILD.source && BUILD.source !== "pending" ? (
-          <p className="build">build {BUILD.app} · source commit {BUILD.source}</p>
-        ) : null}
       </section>
     );
   },
+});
+
+const BuildMark = defineComponent({
+  name: "BuildMark",
+  description: "Which build this is, and whether it is a preview, shown next to the share card and never behind the usage read.",
+  props: z.object({}),
+  component: () => (
+    <section className="proof buildMark" aria-label="Build">
+      {BUILD.source && BUILD.source !== "pending" ? (
+        <p className="build">build {BUILD.app} · source commit {BUILD.source}</p>
+      ) : null}
+      {window.location.hostname !== "stillselling.pages.dev" ? (
+        <p className="build">Preview build: share links and the canonical address point at stillselling.pages.dev, so a copied link leaves this preview.</p>
+      ) : null}
+    </section>
+  ),
 });
 
 const LangView = defineComponent({
@@ -1187,7 +1460,7 @@ const LangView = defineComponent({
 
 const library = createLibrary({
   root: "Page",
-  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, History, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, Caveat, Missing, Recheck, ProofBar, Limits, LangView],
+  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, History, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, BuildMark, Caveat, Missing, Recheck, ProofBar, Limits, LangView],
 });
 
 /* ------------------------------------------------------------------ */
@@ -1195,20 +1468,111 @@ const library = createLibrary({
 /* ------------------------------------------------------------------ */
 
 function themeFromPath(): ThemeId {
-  const seg = (window.location.pathname || "/").split("/").filter(Boolean)[0] || "";
-  const m = seg.match(/^v-([abc])$/);
-  return m ? (m[1] as ThemeId) : "b";
+  return "b";
 }
 
 function App() {
   const theme = React.useMemo<ThemeId>(() => themeFromPath(), []);
-  const shared = React.useMemo(() => (window.location.pathname || "").match(/^\/s\/(\d+)/), []);
+  const shared = React.useMemo(() => (window.location.pathname || "").match(/^\/s\/([^/]+)/), []);
   const stampParam = React.useMemo(() => new URLSearchParams(window.location.search).get("c") || "", []);
   const [mode, setMode] = React.useState<"page" | "share" | "missing">(shared ? "share" : "page");
   const [snapshotGone, setSnapshotGone] = React.useState(false);
-  const source = React.useMemo(() => { (window as any).__ssMode = mode; return program(mode, snapshotGone); }, [mode, snapshotGone]);
+  const [unreadable, setUnreadable] = React.useState(false);
+  const source = React.useMemo(() => { (window as any).__ssMode = mode; return program(mode, snapshotGone, unreadable); }, [mode, snapshotGone, unreadable]);
   const stateRef = React.useRef<Record<string, unknown>>({});
-  const [ready, setReady] = React.useState(!shared);
+  const restored = React.useMemo(() => {
+    if (shared) return null;
+    try {
+      const raw = window.sessionStorage.getItem("ss:last");
+      const d = raw ? JSON.parse(raw) : null;
+      return d && d.result ? d : null;
+    } catch (e) {
+      return null;
+    }
+  }, []);
+  /* A reload while Maps was running shows a partial total, but the record on
+     the server may have finished by then. That is one stamp with two numbers,
+     so the record is asked first and the final one wins. */
+  const restorePending = React.useMemo(() => {
+    if (!restored) return null;
+    try {
+      const pl = JSON.parse(String(restored.result || ""));
+      if (pl && pl.evidence && pl.evidence.maps && pl.evidence.maps.state === "pending" && pl.shareStamp && pl.shop && pl.shop.id) {
+        return { id: String(pl.shop.id), stamp: String(pl.shareStamp) };
+      }
+    } catch (e) {}
+    return null;
+  }, []);
+  const [ready, setReady] = React.useState(!shared && !restorePending);
+  if (restored && !stateRef.current.$result) {
+    /* A restore only ever shows what was already paid for. A record that was
+       still waiting on Maps comes back with the card marked unread, so the
+       page is final and no request is replayed. */
+    try {
+      const pl = JSON.parse(String(restored.result || ""));
+      const mapsPending = !!(pl && pl.evidence && pl.evidence.maps && pl.evidence.maps.state === "pending");
+      const sourcePending = !!(pl && pl.receipt && Array.isArray(pl.receipt.sources) && pl.receipt.sources.some((x: any) => x && x.source === "Google Maps" && x.state === "pending"));
+      if (pl && (mapsPending || sourcePending)) {
+        if (pl.evidence && pl.evidence.maps) {
+          pl.evidence.maps = { state: "unread", note: "The page was reloaded while Google Maps was still being read, so this card carries no Maps evidence. The receipt below is what the check had spent when the page was reloaded." };
+        }
+        if (pl.receipt) {
+          /* Read back later, the Maps call may have been charged: unknown, and
+             the phase-1 wording belongs to a moment that has passed. */
+          const list = Array.isArray(pl.receipt.sources) ? pl.receipt.sources.slice() : [];
+          const at = list.findIndex((x: any) => x && x.source === "Google Maps");
+          if (at >= 0) list[at] = Object.assign({}, list[at], { state: "unknown", amount: null, amountText: "unknown" });
+          else list.push({ source: "Google Maps", provider: "dataforseo", endpoint: "/serp/google-maps", runId: null, amount: null, amountText: "unknown", state: "unknown" });
+          pl.receipt.sources = list;
+          pl.receipt.partial = list.some((x: any) => x && (x.state === "unknown" || x.state === "pending"));
+          const notes = (pl.receipt.notes || []).filter((n: any) => !/about to be read/.test(String(n)));
+          pl.receipt.notes = notes.concat(["The page was reloaded while Google Maps was still being read, so that call may have been charged and is not in this total."]);
+        }
+        restored.result = JSON.stringify(pl);
+      }
+    } catch (e) {}
+    stateRef.current = {
+      $state: "done",
+      $result: String(restored.result || ""),
+      $request: "",
+      $pendingIg: "",
+      $ig: String(restored.ig || ""),
+      $steps: Array.isArray(restored.steps) ? restored.steps : [],
+      $s1: "yes",
+      $s2: "yes",
+      $s3: "yes",
+      $rc: "yes",
+    };
+  }
+  React.useEffect(() => {
+    if (!restorePending) return;
+    let alive = true;
+    (async () => {
+      try {
+        const r = await fetch("/api/share/" + encodeURIComponent(restorePending.id) + "?c=" + encodeURIComponent(restorePending.stamp));
+        const j = await r.json();
+        const pl = j && j.ok ? j.payload : null;
+        if (alive && pl && pl.receipt && pl.evidence && pl.evidence.maps && pl.evidence.maps.state !== "pending") {
+          /* The record finished after the reload: show that receipt, not a guess. */
+          stateRef.current = {
+            $state: "done",
+            $result: JSON.stringify(pl),
+            $request: "",
+            $pendingIg: "",
+            $ig: "",
+            $steps: [],
+            $s1: "yes",
+            $s2: "yes",
+            $s3: "yes",
+            $rc: "yes",
+          };
+        }
+      } catch (e) {}
+      if (alive) setReady(true);
+    })();
+    return () => { alive = false; };
+  }, []);
+
   const [streaming, setStreaming] = React.useState(false);
   React.useEffect(() => {
     if (!shared) return;
@@ -1217,15 +1581,10 @@ function App() {
       .then((r) => r.json())
       .then((d) => {
         if (!alive) return;
-        if (d && d.missing && d.snapshot) setSnapshotGone(true);
+        if (d && d.missing && d.unreadable) setUnreadable(true);
+        else if (d && d.missing && d.snapshot) setSnapshotGone(true);
         if (d && d.ok && d.payload) {
-          const pl = d.payload;
-          if (pl.evidence && pl.evidence.maps && pl.evidence.maps.state === "pending") {
-            pl.evidence.maps = {
-              state: "unread",
-              note: "This check was shared before Google Maps was read, so this card carries no Maps evidence. The sentence above comes from the shop record alone.",
-            };
-          }
+          const pl = settleStoredRecord(d.payload);
           stateRef.current = {
             $state: "done",
             $result: JSON.stringify(d.payload),
@@ -1236,6 +1595,7 @@ function App() {
             $s1: "yes",
             $s2: "yes",
             $s3: "yes",
+            $rc: "yes",
           };
         }
       })
@@ -1261,6 +1621,21 @@ function App() {
         const v = (s || {}) as Record<string, any>;
         const next = !!((v.$state ?? v.state) === "done" && (v.$s3 ?? v.s3) !== "yes");
         setStreaming((prev) => (prev === next ? prev : next));
+        /* A paid failure has a receipt worth keeping across a reload even
+           though there is no verdict, so it is written too. */
+        if ((v.$s1 === "yes" || v.$rc === "yes") && typeof v.$result === "string" && v.$result) {
+          try {
+            window.sessionStorage.setItem("ss:last", JSON.stringify({
+              result: v.$result,
+              request: "",
+              steps: Array.isArray(v.$steps) ? v.$steps : [],
+              s2: v.$s2 || "yes",
+              s3: v.$s3 || "no",
+              ig: v.$ig || "",
+            }));
+          } catch (e) {}
+          if (v.$s3 === "yes") window.dispatchEvent(new CustomEvent("ss:checked"));
+        }
       }}
       onError={(e) => console.warn("openui", JSON.stringify(e))}
       onAction={(e) => console.log("action", e.type)}

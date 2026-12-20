@@ -5,7 +5,7 @@
   "main": "index.js",
   "scripts": {
     "build": "node scripts/stamp.mjs && esbuild src/app.tsx --bundle --minify --format=iife --target=es2019 --define:process.env.NODE_ENV='\"production\"' --outfile=site/app.js",
-    "pack": "cd site && rm -f ../stillselling.zip && zip -q -r ../stillselling.zip index.html app.js _worker.js icon-set-a.html icon-set-b.html og.png",
+    "pack": "cd site && rm -f ../stillselling.zip && zip -q -r ../stillselling.zip index.html app.js _worker.js og.png",
     "stamp": "node scripts/stamp.mjs"
   },
   "keywords": [],

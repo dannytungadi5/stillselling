@@ -1,9 +1,9 @@
 /* The OpenUI Lang program. Small statements, state in $variables. */
 
 export const EXAMPLES = [
-  { label: "Official brand", link: "https://shopee.co.id/wardahofficial", note: "7.9M followers" },
-  { label: "Small seller", link: "https://shopee.co.id/tokoberkah.sembako", note: "51.7k followers" },
-  { label: "Dormant", link: "https://shopee.co.id/butikbumil_bigsize", note: "quiet since 2022" },
+  { label: "Official brand", link: "https://shopee.co.id/shop/59763733", note: "7.9M followers · example shop" },
+  { label: "Small seller", link: "https://shopee.co.id/shop/104640957", note: "51.7k followers · example shop" },
+  { label: "Dormant", link: "https://shopee.co.id/shop/27811775", note: "quiet since 2022 · example shop" },
 ];
 
 const T = {
@@ -43,15 +43,15 @@ function q(s: string): string {
   return s.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
-export function program(mode: "page" | "share" | "missing" = "page", snapshotGone = false): string {
+export function program(mode: "page" | "share" | "missing" = "page", snapshotGone = false, unreadable = false): string {
   const order =
     mode === "share"
-      ? "verdict, caveat, timeline, history, evidence, receipt, share, recheck, runner, proof, limits, lang"
+      ? "verdict, caveat, timeline, history, evidence, receipt, share, build, recheck, runner, proof, limits, lang"
       : mode === "missing"
       ? "missing, input, chips, runner, proof, limits"
-      : "hero, input, runner, chips, costRail, why, verdict, timeline, history, evidence, receipt, share, proof, limits, lang";
+      : "hero, input, runner, chips, costRail, why, verdict, timeline, history, evidence, receipt, share, build, proof, limits, lang";
   const t = T;
-  const chips = EXAMPLES.map((e, i) => `chip${i + 1} = Chip("${q(e.label)}", "${q(e.note)}", Action([@Set($request, "${q(e.link)}"), @Set($pendingIg, "")]))`).join("\n");
+  const chips = EXAMPLES.map((e, i) => `chip${i + 1} = Chip("${q(e.label)}", "${q(e.note)}", Action([@Set($request, "${q(e.link)}"), @Set($pendingIg, "")]), $state, $s3)`).join("\n");
   return `
 $state = "idle"
 $err = ""
@@ -63,26 +63,28 @@ $steps = []
 $s1 = "no"
 $s2 = "no"
 $s3 = "no"
+$rc = "no"
 
 root = Page("${q(t.tagline)}", [${order}], "${q(t.foot)}")
 history = History($result)
 caveat = Caveat()
 recheck = Recheck()
-missing = Missing("${snapshotGone ? q("This snapshot is no longer stored.") : q("No stored check for this link.")}", "${snapshotGone ? q("A stamped link keeps the check it was made with. That record is gone now, so this page will not show a newer check in its place.") : q("This link does not point at a check we have stored.")}", "${snapshotGone ? q("Paste the shop link below and a fresh check runs, with its own receipt and its own link.") : q("A share link looks like /s/ followed by the shop id, and a stored check can expire. Paste the shop link below and the check runs fresh, with its receipt on the screen.")}")
+missing = Missing("${unreadable ? q("This link's snapshot cannot be read.") : snapshotGone ? q("This snapshot is no longer stored.") : q("No stored check for this link.")}", "${unreadable ? q("The part after ?c= is the snapshot id, and this one is malformed, so it does not name a stored check. This page will not show a different check in its place.") : snapshotGone ? q("A stamped link keeps the check it was made with. That record is gone now, so this page will not show a newer check in its place.") : q("This link does not point at a check we have stored.")}", "${unreadable ? q("Open the full link you were sent, or paste the shop link below and a fresh check runs, with its own receipt and its own link.") : snapshotGone ? q("Paste the shop link below and a fresh check runs, with its own receipt and its own link.") : q("A share link looks like /s/ followed by the shop id, and a stored check can expire. Paste the shop link below and the check runs fresh, with its receipt on the screen.")}")
 hero = Hero("${q(t.kicker)}", "${q(t.head)}", "${q(t.promise)}")
-costRail = CostRail($ig, $result)
+costRail = CostRail($ig, $result, $s3)
 why = Why("${q(t.whyTitle)}", [r1, r2])
 r1 = Reason("${q(t.reasons[0][0])}", "${q(t.reasons[0][1])}")
 r2 = Reason("${q(t.reasons[1][0])}", "${q(t.reasons[1][1])}")
-input = ShopInput("${q(t.placeholder)}", "${q(t.igLabel)}", "${q(t.igPlaceholder)}", "${q(t.button)}", "${q(t.busyLabel)}", "${q(t.hint)}", $state, $request, $ig, $pendingIg, $err)
+input = ShopInput("${q(t.placeholder)}", "${q(t.igLabel)}", "${q(t.igPlaceholder)}", "${q(t.button)}", "${q(t.busyLabel)}", "${q(t.hint)}", $state, $request, $ig, $pendingIg, $err, $s3)
 chips = Chips("${q(t.chipsTitle)}", [chip1, chip2, chip3])
 ${chips}
-runner = Runner($request, $pendingIg, $state, $err, $result, $steps, $s1, $s2, $s3)
-verdict = $s1 == "yes" ? Verdict($result) : null
+runner = Runner($request, $pendingIg, $state, $err, $result, $steps, $s1, $s2, $s3, $rc)
+verdict = $s1 == "yes" ? Verdict($result, $s3) : null
 timeline = $s1 == "yes" ? Timeline($result) : null
 evidence = $s2 == "yes" ? Evidence($result) : null
-receipt = $s3 == "yes" ? Receipt($result) : null
+receipt = Receipt($result)
 share = $s3 == "yes" ? ShareCard($result) : null
+build = BuildMark()
 proof = ProofBar()
 lang = LangView($state, $s1, $s2, $s3, $request, $ig, $result)
 limits = Limits("${q(t.limitsTitle)}", "${q(t.limitsLead)}", ["${q(t.limits[0])}", "${q(t.limits[1])}", "${q(t.limits[2])}"])
