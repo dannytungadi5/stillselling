@@ -85,7 +85,7 @@ function settleStoredRecord(pl: any): any {
     });
     if (touched) pl.receipt.partial = pl.receipt.sources.some((x: any) => x && (x.state === "unknown" || x.state === "pending"));
     if (Array.isArray(pl.receipt.notes)) {
-      pl.receipt.notes = pl.receipt.notes.filter((n: any) => !/about to be read/.test(String(n)));
+      pl.receipt.notes = pl.receipt.notes.filter((n: any) => !/about to be read/i.test(String(n)));
     }
   }
   if (pl.evidence && pl.evidence.maps && pl.evidence.maps.state === "pending") {
@@ -629,7 +629,7 @@ const Runner = defineComponent({
            answer is in, it is replaced rather than stacked under a final total. */
         const dropPhaseOneNote = (merged: any) => {
           if (merged && merged.receipt && Array.isArray(merged.receipt.notes)) {
-            merged.receipt.notes = merged.receipt.notes.filter((n: any) => !/about to be read/.test(String(n)));
+            merged.receipt.notes = merged.receipt.notes.filter((n: any) => !/about to be read/i.test(String(n)));
           }
         };
         /* The page knows it just sent the Maps request, so the receipt says so
@@ -879,6 +879,13 @@ const Recheck = defineComponent({
   ),
 });
 
+const ShareLabel = defineComponent({
+  name: "ShareLabel",
+  description: "One line saying whether this page is the shop's latest check or one pinned check.",
+  props: z.object({ text: z.string() }),
+  component: ({ props }) => (props.text ? <p className="shareLabel">{props.text}</p> : null),
+});
+
 const Caveat = defineComponent({
   name: "Caveat",
   description: "One honest line on what a shared check cannot see.",
@@ -1063,6 +1070,19 @@ function MapsBlock({ data }: { data: string }) {
   /* A check that carries a Maps token and no card yet is still being read. It
      must not read "no match": that is a result, and there is no result yet. */
   const inFlight = !m.state && !!d.mapsToken;
+  if (!m.state && !d.mapsToken) {
+    /* A record that carries no Maps card at all. A missing field is not a
+       result, so this may not read "no match". */
+    return (
+      <section className="card sourceCard quiet">
+        <div className="sourceHead">
+          <h2 className="eyebrow tight ic"><Jejak name="pin" size={16} /> Google Maps</h2>
+          <span className="badge none">no result</span>
+        </div>
+        <p className="empty">This record carries no Google Maps result, so there is nothing to compare.</p>
+      </section>
+    );
+  }
   if (m.state === "pending" || inFlight) {
     return (
       <section className="card sourceCard quiet">
@@ -1076,14 +1096,39 @@ function MapsBlock({ data }: { data: string }) {
     );
   }
   if (m.state !== "match") {
+    /* A card may not claim a Maps charge the receipt does not carry. */
+    const sources = d.receipt && Array.isArray(d.receipt.sources) ? d.receipt.sources : [];
+    const mapsOnReceipt = sources.some((x: any) => x && x.source === "Google Maps" && x.state !== "not-run");
+    /* The receipt is the authority on whether a call was made. If it says Maps
+       was not run, the card says the same and does not warn about a charge. */
+    const mapsNotRun = sources.some((x: any) => x && x.source === "Google Maps" && x.state === "not-run");
+    /* Only one situation means nothing was spent: a live check that was never
+       given a Maps token. A stored record is a different case, because the token
+       is minted after the record is written and never stored with it, so a
+       missing row there can only mean the answer never landed. */
+    const shared = !!(d as any).__share;
+    const mayUnderstate = "This record was stored before Google Maps answered. The receipt cannot show that call, so the total may understate what was charged.";
+    const note = m.state === "error" || m.state === "unread"
+      ? (mapsNotRun
+          ? "The receipt for this check says Google Maps was not run, so nothing was charged for it."
+          : mapsOnReceipt
+          ? (m.note || "no data")
+          : shared
+            ? (d.checkId
+                ? mayUnderstate
+                : "This record does not say whether Google Maps was asked, so the receipt cannot show that call.")
+            : (d.mapsToken
+                ? mayUnderstate
+                : "This check did not ask Google Maps, so nothing was charged for it."))
+      : (m.note || "no data");
     return (
       <section className="card sourceCard quiet">
         <div className="sourceHead">
           <h2 className="eyebrow tight ic"><Jejak name="pin" size={16} /> Google Maps</h2>
-          <span className="badge none">{m.state === "error" ? "no answer" : m.state === "unread" ? "not read" : "no match"}</span>
+          <span className="badge none">{mapsNotRun ? "not run" : m.state === "error" ? "no answer" : m.state === "unread" ? "not read" : m.state === "none" ? "no match" : "no result"}</span>
           {m.fromCache ? <span className="badge none">from cache · no charge</span> : null}
         </div>
-        <p className="empty">{m.note || "no data"}</p>
+        <p className="empty">{note}</p>
       </section>
     );
   }
@@ -1188,6 +1233,7 @@ const Receipt = defineComponent({
   component: ({ props }) => {
     const d = readReceiptPayload(props.data);
     if (!d) return null;
+    const sharedView = (window as any).__ssMode === "share";
     const partialNames = (Array.isArray(d.receipt.sources) ? d.receipt.sources : [])
       .filter((s: any) => s && (s.state === "unknown" || s.state === "pending"))
       .map((s: any) => s.source);
@@ -1240,8 +1286,8 @@ const Receipt = defineComponent({
           <div className="receiptTotal">
             <span>
               {d.receipt.partial
-                ? "Total so far (partial" + (partialNames.length ? ": " + partialNames.join(", ") + " may add more" : ", see the note") + ")"
-                : "Actual total for this check"}
+                ? "Total so far (partial" + (partialNames.length ? ": " + partialNames.join(", ") + " may add more" : ", and this receipt carries no row for the call it cannot show") + ")"
+                : sharedView ? "Cost of this check when it was run" : "Actual total for this check"}
             </span>
             <span className="mono strong">{d.receipt.totalText} ≈ {d.receipt.rupiah}</span>
           </div>
@@ -1250,6 +1296,7 @@ const Receipt = defineComponent({
           {d.receipt.cached
             ? "Nothing was charged for this one: it is a stored record, read again. Rupiah at an approximate Rp" + d.receipt.rate.toLocaleString("en-US") + " per dollar."
             : "The estimate is what a check usually costs; the total above is what Monid charged for this one, taken from its own run receipts. Rupiah at an approximate Rp" + d.receipt.rate.toLocaleString("en-US") + " per dollar."}
+          {sharedView ? " Opening this page cost nothing: it is the stored record from that check, not a new one." : ""}
           {d.receipt.notes && d.receipt.notes.length ? " " + d.receipt.notes.join(" ") : ""}
         </p>
       </section>
@@ -1460,7 +1507,7 @@ const LangView = defineComponent({
 
 const library = createLibrary({
   root: "Page",
-  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, History, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, BuildMark, Caveat, Missing, Recheck, ProofBar, Limits, LangView],
+  components: [Page, Hero, CostRail, Why, Reason, ShopInput, Chips, Chip, Runner, Verdict, Timeline, History, Evidence, ShopeeCard, MapsCard, IgCard, Receipt, ShareCard, BuildMark, ShareLabel, Caveat, Missing, Recheck, ProofBar, Limits, LangView],
 });
 
 /* ------------------------------------------------------------------ */
@@ -1525,7 +1572,7 @@ function App() {
           else list.push({ source: "Google Maps", provider: "dataforseo", endpoint: "/serp/google-maps", runId: null, amount: null, amountText: "unknown", state: "unknown" });
           pl.receipt.sources = list;
           pl.receipt.partial = list.some((x: any) => x && (x.state === "unknown" || x.state === "pending"));
-          const notes = (pl.receipt.notes || []).filter((n: any) => !/about to be read/.test(String(n)));
+          const notes = (pl.receipt.notes || []).filter((n: any) => !/about to be read/i.test(String(n)));
           pl.receipt.notes = notes.concat(["The page was reloaded while Google Maps was still being read, so that call may have been charged and is not in this total."]);
         }
         restored.result = JSON.stringify(pl);
@@ -1585,9 +1632,24 @@ function App() {
         else if (d && d.missing && d.snapshot) setSnapshotGone(true);
         if (d && d.ok && d.payload) {
           const pl = settleStoredRecord(d.payload);
+          const when = String(pl.checkedAtLabel || "");
+          const pinned = !!stampParam;
+          const isLatest = typeof d.isLatest === "boolean" ? d.isLatest : null;
+          const label = pinned
+            ? isLatest === false
+              ? "This is one specific check, taken " + when + ". It is not this shop's latest check."
+              : isLatest === true
+                ? "This is this shop's latest check, pinned to its own record" + (when ? " (" + when + ")" : "") + "."
+                /* No flag from the server: name the time and claim nothing else. */
+                : "This is one specific check, taken " + when + "."
+            : "This page shows the latest check stored for this shop. A link ending in ?c= pins one specific check instead.";
+          /* Marks the record as read from the share store, which is what tells
+             the Maps card it cannot know whether a call was made. */
+          const sharedPayload = Object.assign({}, pl, { __share: true });
           stateRef.current = {
+            $shareLabel: label,
             $state: "done",
-            $result: JSON.stringify(d.payload),
+            $result: JSON.stringify(sharedPayload),
             $request: "",
             $pendingIg: "",
             $ig: "",

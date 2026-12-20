@@ -380,6 +380,10 @@ export const LANG = `
 .langPanel{margin-top:2px}
 .langPanel .fold{margin-top:0;border-top:0;padding-top:0}
 .langPanel > details{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:14px 18px}
+/* Closed, this pill is only its summary line, so the open state's bottom
+   padding must not sit under the text and push it above the pill's centre. */
+.langPanel > details:not([open]){padding-bottom:0}
+.langPanel > details:not([open]) > summary{min-height:34px;padding:1px 0 0}
 .langNote{margin:8px 0 10px;font-size:12px;line-height:1.55;color:var(--muted)}
 .langCode{margin:0;max-height:340px;overflow:auto;padding:12px 14px;border-radius:12px;
   background:rgba(127,127,127,.1);border:1px solid var(--line);color:var(--ink);
@@ -406,6 +410,7 @@ export const RULES = `
 .riskNote{font-size:13px;line-height:1.45;opacity:.72;margin:8px 0 2px;max-width:62ch}
 .estimateRow{display:flex;justify-content:space-between;gap:14px;flex-wrap:wrap;font-size:13px;opacity:.82;padding:10px 0;border-bottom:1px dashed rgba(255,255,255,.14)}
 .build{font-size:11px;opacity:.6;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;margin:6px 0 0}
+.shareLabel{margin:12px 0 0;font-size:12px;line-height:1.5;color:var(--muted)}
 .caveatLine{font-size:14px;line-height:1.5;opacity:.8;margin:0;max-width:70ch}
 .notice{display:flex;flex-direction:column;gap:8px}
 .noticeHead{font-size:19px;line-height:1.3;margin:0;font-weight:600}

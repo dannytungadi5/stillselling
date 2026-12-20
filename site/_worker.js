@@ -499,7 +499,7 @@ function settlePendingMaps(p) {
       if (touched) p.receipt.partial = p.receipt.sources.some((x) => x && (x.state === "unknown" || x.state === "pending"));
     }
     if (Array.isArray(p.receipt.notes)) {
-      p.receipt.notes = p.receipt.notes.filter((n) => !/about to be read/.test(String(n)));
+      p.receipt.notes = p.receipt.notes.filter((n) => !/about to be read/i.test(String(n)));
     }
   }
   if (p.evidence && p.evidence.maps && p.evidence.maps.state === "pending") {
@@ -1013,7 +1013,7 @@ async function finaliseRecord(env, id, checkId, maps, row, cost, partial, source
   /* The phase-1 note belongs to the moment before Maps answered. Once the Maps
      source is settled it is replaced, not stacked under a final total. */
   if (Array.isArray(p.receipt.notes) && srcs.every((x) => !x || x.state !== "pending")) {
-    p.receipt.notes = p.receipt.notes.filter((n) => !/about to be read/.test(String(n)));
+    p.receipt.notes = p.receipt.notes.filter((n) => !/about to be read/i.test(String(n)));
   }
   const ok = await shareStore(env, id, p);
   if (ok) await shareLatest(env, id, p);
@@ -1149,7 +1149,11 @@ async function handleShare(url, env) {
   /* This record was just read from KV, so its link is real: the share card on
      this page must offer it even when the record predates check ids. */
   p.shareReady = true;
-  return json({ ok: true, payload: p });
+  /* A bare link reads the latest record; a stamped one names one check. The page
+     says which of the two the reader is looking at. */
+  const latest = stamp ? await shareGet(env, id, "") : p;
+  const isLatest = !!(latest && String(latest.shareStamp) === String(p.shareStamp));
+  return json({ ok: true, payload: p, pinned: !!stamp, isLatest });
 }
 
 function esc(t) {

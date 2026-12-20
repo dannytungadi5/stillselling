@@ -46,7 +46,7 @@ function q(s: string): string {
 export function program(mode: "page" | "share" | "missing" = "page", snapshotGone = false, unreadable = false): string {
   const order =
     mode === "share"
-      ? "verdict, caveat, timeline, history, evidence, receipt, share, build, recheck, runner, proof, limits, lang"
+      ? "verdict, shareLabel, caveat, timeline, history, evidence, receipt, share, build, recheck, runner, proof, limits, lang"
       : mode === "missing"
       ? "missing, input, chips, runner, proof, limits"
       : "hero, input, runner, chips, costRail, why, verdict, timeline, history, evidence, receipt, share, build, proof, limits, lang";
@@ -64,6 +64,7 @@ $s1 = "no"
 $s2 = "no"
 $s3 = "no"
 $rc = "no"
+$shareLabel = ""
 
 root = Page("${q(t.tagline)}", [${order}], "${q(t.foot)}")
 history = History($result)
@@ -80,6 +81,7 @@ chips = Chips("${q(t.chipsTitle)}", [chip1, chip2, chip3])
 ${chips}
 runner = Runner($request, $pendingIg, $state, $err, $result, $steps, $s1, $s2, $s3, $rc)
 verdict = $s1 == "yes" ? Verdict($result, $s3) : null
+shareLabel = ShareLabel($shareLabel)
 timeline = $s1 == "yes" ? Timeline($result) : null
 evidence = $s2 == "yes" ? Evidence($result) : null
 receipt = Receipt($result)
